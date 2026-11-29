@@ -47,7 +47,7 @@ export default tseslint.config(
 
   // テストファイル用ルール
   {
-    files: ["tests/**/*.ts"],
+    files: ["tests/**/*.ts", "e2e/**/*.ts"],
     languageOptions: {
       parserOptions: {
         // テストファイルは型チェックなしでLint
