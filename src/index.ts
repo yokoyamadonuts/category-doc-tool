@@ -7,11 +7,12 @@
  */
 
 import { Command } from "commander";
+import { readFileSync } from "fs";
 
 // Import CLI commands
 import { initProject } from "./application/cli/init";
 import { importDocuments } from "./application/cli/import";
-import { validateProject } from "./application/cli/validate";
+import { formatReport, validateProject } from "./application/cli/validate";
 import { searchObjects } from "./application/cli/search";
 import { tracePath, traceDomainPath } from "./application/cli/trace";
 import { listObjects, listMorphisms, listCategories } from "./application/cli/list";
@@ -21,13 +22,17 @@ import { createDashboardServer } from "./application/cli/dashboard";
 // Import parsers
 import { YamlParser } from "./infrastructure/parsers/YamlParser";
 
+const packageJson = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8")
+) as { version: string };
+
 const program = new Command();
 
 // Program metadata
 program
   .name("catdoc")
   .description("Category theory documentation tool for organizing and navigating documents")
-  .version("1.0.0");
+  .version(packageJson.version);
 
 // Global options
 program
@@ -81,24 +86,22 @@ program
 program
   .command("validate")
   .description("Validate category structure and axioms")
-  .option("--categories", "Validate only categories")
-  .option("--functors", "Validate only functors")
-  .option("--natural-transformations", "Validate only natural transformations")
-  .action(async (_options) => {
+  .option("--json", "Print the verifier's report as JSON")
+  .action(async (options) => {
     try {
       // Load configuration
       const parser = new YamlParser();
       const config = await parser.parse(".catdoc/category.yaml");
 
       const report = await validateProject(config);
-      console.log(JSON.stringify(report, null, 2));
+      console.log(options.json ? JSON.stringify(report) : formatReport(report));
 
-      if (!report.valid) {
-        process.exit(1);
-      }
+      // 0: all valid, 1: some item is invalid
+      process.exit(report.valid ? 0 : 1);
     } catch (error) {
+      // 2: could not validate (unreadable config, verifier failure)
       console.error("Error:", error instanceof Error ? error.message : error);
-      process.exit(1);
+      process.exit(2);
     }
   });
 

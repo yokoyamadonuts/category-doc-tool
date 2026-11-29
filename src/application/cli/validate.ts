@@ -37,3 +37,42 @@ export function findEntry(
   }[kind];
   return entries.find((entry) => entry.id === id);
 }
+
+/**
+ * The report as text for people: one line per item, the errors of an invalid
+ * item under it, then a summary. Items and messages are printed as they are.
+ */
+export function formatReport(report: VerificationReport): string {
+  const sections: [string, VerificationEntry[]][] = [
+    ["Categories", report.categories],
+    ["Functors", report.functors],
+    ["Natural transformations", report.naturalTransformations],
+  ];
+  const lines: string[] = [];
+  let total = 0;
+  let invalidItems = 0;
+  let errorCount = 0;
+
+  for (const [label, entries] of sections) {
+    lines.push(`${label} (${entries.length})`);
+    for (const entry of entries) {
+      total += 1;
+      if (entry.errors.length === 0) {
+        lines.push(`  ✓ ${entry.id}`);
+        continue;
+      }
+      invalidItems += 1;
+      errorCount += entry.errors.length;
+      lines.push(`  ✗ ${entry.id}`);
+      for (const error of entry.errors) lines.push(`      ${error}`);
+    }
+  }
+
+  lines.push("");
+  lines.push(
+    errorCount === 0
+      ? `✓ All ${total} items are valid`
+      : `✗ ${errorCount} ${errorCount === 1 ? "error" : "errors"} in ${invalidItems} of ${total} items`
+  );
+  return lines.join("\n");
+}

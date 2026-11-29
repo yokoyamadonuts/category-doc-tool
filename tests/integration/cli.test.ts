@@ -5,7 +5,8 @@
  * Tests the complete CLI workflow: init -> import -> validate -> search -> trace
  */
 import { describe, expect, it, beforeEach, afterEach } from "bun:test";
-import { mkdirSync, rmSync, existsSync, writeFileSync } from "fs";
+import { mkdirSync, mkdtempSync, rmSync, existsSync, writeFileSync, copyFileSync, readFileSync } from "fs";
+import { tmpdir } from "os";
 import { join } from "path";
 import { initProject } from "../../src/application/cli/init";
 import { importDocument, importDocuments } from "../../src/application/cli/import";
@@ -14,6 +15,8 @@ import { searchObjects } from "../../src/application/cli/search";
 import { tracePath } from "../../src/application/cli/trace";
 import { listObjects, listMorphisms, listCategories } from "../../src/application/cli/list";
 import { showObject, showCategory, showFunctor } from "../../src/application/cli/show";
+import { formatReport } from "../../src/application/cli/validate";
+import { toVerifierInput } from "../../src/infrastructure/verifier/input";
 import { YamlParser } from "../../src/infrastructure/parsers/YamlParser";
 import { createCategory } from "../../src/domain/entities/Category";
 import { createCategoryObject } from "../../src/domain/entities/Object";
@@ -522,5 +525,261 @@ naturalTransformations: []
         },
       ]);
     });
+  });
+});
+
+// ============================================================================
+// validate command as a subprocess: display, --json, exit codes
+// ============================================================================
+
+describe("catdoc validate (subprocess)", () => {
+  const repoRoot = join(import.meta.dir, "..", "..");
+  const entry = join(repoRoot, "src", "index.ts");
+  const fakeDir = join(repoRoot, "tests", "fixtures", "fake-verify");
+  const verifyExe = join(repoRoot, "vendor", "catdoc-verified", "build", "bin", "catdoc-verify");
+  const dirs: string[] = [];
+
+  afterEach(() => {
+    while (dirs.length > 0) rmSync(dirs.pop()!, { recursive: true, force: true });
+  });
+
+  function project(yaml: string): string {
+    const dir = mkdtempSync(join(tmpdir(), "catdoc-cli-"));
+    dirs.push(dir);
+    mkdirSync(join(dir, ".catdoc"));
+    writeFileSync(join(dir, ".catdoc", "category.yaml"), yaml);
+    return dir;
+  }
+
+  function exampleProject(name: string): string {
+    const dir = project("");
+    copyFileSync(join(repoRoot, "examples", name, "category.yaml"), join(dir, ".catdoc", "category.yaml"));
+    return dir;
+  }
+
+  async function run(cwd: string, args: string[], env: Record<string, string> = {}) {
+    const proc = Bun.spawn(["bun", entry, ...args], {
+      cwd,
+      env: { ...process.env, ...env },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    return { stdout, stderr, code };
+  }
+
+  const noIdentityYaml = `categories:
+  - id: 圏-a
+    name: 圏A
+    objects:
+      - id: 対象-1
+        title: 対象1
+        domain: d
+      - id: 対象-2
+        title: 対象2
+        domain: d
+    morphisms:
+      - id: 射-1
+        name: f
+        source: 対象-1
+        target: 対象-2
+`;
+
+  it("正しいプロジェクトは終了コード 0 で ✓ All", async () => {
+    const result = await run(exampleProject("dev-project"), ["validate"]);
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toMatch(/^Categories \(\d+\)$/m);
+    expect(result.stdout).toMatch(/^Functors \(\d+\)$/m);
+    expect(result.stdout).toMatch(/^Natural transformations \(\d+\)$/m);
+    expect(result.stdout).toMatch(/^✓ All \d+ items are valid$/m);
+  });
+
+  it("誤りのあるプロジェクトは終了コード 1 で文言を表示", async () => {
+    const result = await run(project(noIdentityYaml), ["validate"]);
+
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain("Categories (1)");
+    expect(result.stdout).toContain("  ✗ 圏-a");
+    expect(result.stdout).toContain(
+      "      Object '対象-1' lacks an identity morphism (id: 対象-1 → 対象-1)"
+    );
+    expect(result.stdout).toContain("✗ 2 errors in 1 of 1 items");
+  });
+
+  it("--json は catdoc-verify の出力そのまま", async () => {
+    const dir = exampleProject("math-docs");
+    const config = await new YamlParser().parse(join(dir, ".catdoc", "category.yaml"));
+    const direct = Bun.spawn([verifyExe], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+    direct.stdin.write(JSON.stringify(toVerifierInput(config)));
+    direct.stdin.end();
+    const expected = (await new Response(direct.stdout).text()).replace(/\n$/, "");
+
+    const result = await run(dir, ["validate", "--json"]);
+
+    expect(result.code).toBe(0);
+    expect(result.stdout.replace(/\n$/, "")).toBe(expected);
+  });
+
+  it("日本語の ID と ∘ → が表示にも --json にもそのまま出る", async () => {
+    const dir = project(`categories:
+  - id: 圏-b
+    name: 圏B
+    objects:
+      - id: 対象-1
+        title: 対象1
+        domain: d
+      - id: 対象-2
+        title: 対象2
+        domain: d
+      - id: 対象-3
+        title: 対象3
+        domain: d
+    morphisms:
+      - id: id-1
+        name: id
+        source: 対象-1
+        target: 対象-1
+        identity: true
+      - id: id-2
+        name: id
+        source: 対象-2
+        target: 対象-2
+        identity: true
+      - id: id-3
+        name: id
+        source: 対象-3
+        target: 対象-3
+        identity: true
+      - id: 射-f
+        name: f
+        source: 対象-1
+        target: 対象-2
+      - id: 射-g
+        name: g
+        source: 対象-2
+        target: 対象-3
+`);
+    const human = await run(dir, ["validate"]);
+    const json = await run(dir, ["validate", "--json"]);
+
+    expect(human.code).toBe(1);
+    expect(human.stdout).toContain("射-g∘射-f");
+    expect(human.stdout).toContain("(対象-1 → 対象-3)");
+    expect(json.code).toBe(1);
+    expect(json.stdout).toContain("射-g∘射-f");
+    expect(json.stdout).toContain("(対象-1 → 対象-3)");
+  });
+
+  it("identity を書かない YAML は読み込めて、終了コード 1 で恒等射がないと表示する", async () => {
+    const result = await run(project(noIdentityYaml), ["validate"]);
+
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain("lacks an identity morphism");
+  });
+
+  it("identity: \"yes\" は終了コード 2", async () => {
+    const yaml = noIdentityYaml.replace("target: 対象-2\n", 'target: 対象-2\n        identity: "yes"\n');
+    const result = await run(project(yaml), ["validate"]);
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("Error");
+  });
+
+  it("読めない YAML は終了コード 2", async () => {
+    const dir = project("");
+    copyFileSync(join(repoRoot, "tests", "fixtures", "malformed.yaml"), join(dir, ".catdoc", "category.yaml"));
+    const result = await run(dir, ["validate"]);
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("Error");
+  });
+
+  it("category.yaml がないときは終了コード 2", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "catdoc-cli-"));
+    dirs.push(dir);
+    const result = await run(dir, ["validate"]);
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("Error");
+  });
+
+  it("CATDOC_VERIFY_PATH が crash.sh なら終了コード 2", async () => {
+    const result = await run(exampleProject("dev-project"), ["validate"], {
+      CATDOC_VERIFY_PATH: join(fakeDir, "crash.sh"),
+    });
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("Error");
+    expect(result.stdout).toBe("");
+  });
+
+  it("--version は package.json の版", async () => {
+    const pkg = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
+    const result = await run(repoRoot, ["--version"]);
+
+    expect(result.stdout.trim()).toBe(pkg.version);
+  });
+
+  it("使われていなかった --categories は受け付けない", async () => {
+    const result = await run(exampleProject("dev-project"), ["validate", "--categories"]);
+
+    expect(result.code).not.toBe(0);
+  });
+});
+
+describe("formatReport", () => {
+  const entry = (id: string, errors: string[] = []) => ({
+    errors,
+    id,
+    name: id,
+    valid: errors.length === 0,
+    warnings: [],
+  });
+
+  it("誤りのない項目は1行、誤りのある項目はその下に誤りを字下げして並べる", () => {
+    const text = formatReport({
+      categories: [entry("a"), entry("b", ["e1", "e2"])],
+      functors: [entry("f")],
+      naturalTransformations: [],
+      valid: false,
+    });
+
+    expect(text).toBe(
+      [
+        "Categories (2)",
+        "  ✓ a",
+        "  ✗ b",
+        "      e1",
+        "      e2",
+        "Functors (1)",
+        "  ✓ f",
+        "Natural transformations (0)",
+        "",
+        "✗ 2 errors in 1 of 3 items",
+      ].join("\n")
+    );
+  });
+
+  it("誤りが1つなら error、すべて valid なら ✓ All", () => {
+    const one = formatReport({
+      categories: [entry("b", ["e1"])],
+      functors: [],
+      naturalTransformations: [],
+      valid: false,
+    });
+    const ok = formatReport({
+      categories: [entry("a")],
+      functors: [entry("f")],
+      naturalTransformations: [],
+      valid: true,
+    });
+
+    expect(one.split("\n").at(-1)).toBe("✗ 1 error in 1 of 1 items");
+    expect(ok.split("\n").at(-1)).toBe("✓ All 2 items are valid");
   });
 });
