@@ -2,7 +2,7 @@
  * Turso Connection Tests
  * Verifies: REQ-SYS-001
  */
-import { describe, expect, it, beforeEach, afterEach } from "bun:test";
+import { describe, expect, it, beforeEach, afterEach, spyOn, type Mock } from "bun:test";
 import {
   TursoConnection,
   type TursoConnectionConfig,
@@ -11,15 +11,18 @@ import { existsSync, unlinkSync } from "fs";
 
 describe("TursoConnection", () => {
   const testDbPath = "/tmp/test-catdoc.db";
+  let logSpy: Mock<typeof console.log>;
 
   // Clean up test database before/after tests
   beforeEach(() => {
+    logSpy = spyOn(console, "log").mockImplementation(() => {});
     if (existsSync(testDbPath)) {
       unlinkSync(testDbPath);
     }
   });
 
   afterEach(() => {
+    logSpy.mockRestore();
     if (existsSync(testDbPath)) {
       unlinkSync(testDbPath);
     }
@@ -62,9 +65,11 @@ describe("TursoConnection", () => {
       await connection.connect();
 
       expect(connection.isConnected()).toBe(true);
+      expect(logSpy).toHaveBeenCalledWith(`Turso connected successfully to file:${testDbPath}`);
 
       await connection.close();
       expect(connection.isConnected()).toBe(false);
+      expect(logSpy).toHaveBeenCalledWith("Turso connection closed");
     });
 
     it("should not throw when closing unconnected instance", async () => {

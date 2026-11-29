@@ -2,7 +2,7 @@
  * Turso Repositories Tests
  * Verifies: REQ-SYS-001, REQ-SYS-002
  */
-import { describe, expect, it, beforeEach, afterEach } from "bun:test";
+import { describe, expect, it, beforeEach, afterEach, spyOn, type Mock } from "bun:test";
 import { TursoConnection } from "../../../src/infrastructure/database/turso/connection";
 import { initializeSchema } from "../../../src/infrastructure/database/turso/schema";
 import {
@@ -13,8 +13,11 @@ import {
 
 describe("Turso Repositories", () => {
   let connection: TursoConnection;
+  let logSpy: Mock<typeof console.log>;
 
   beforeEach(async () => {
+    // Connection and schema setup log progress; keep the test output clean.
+    logSpy = spyOn(console, "log").mockImplementation(() => {});
     connection = new TursoConnection({ url: "file::memory:" });
     await connection.connect();
     await initializeSchema(connection);
@@ -22,6 +25,7 @@ describe("Turso Repositories", () => {
 
   afterEach(async () => {
     await connection.close();
+    logSpy.mockRestore();
   });
 
   // TEST-TURSO-REPO-001: UserRepository
