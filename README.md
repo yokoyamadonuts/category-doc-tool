@@ -7,7 +7,7 @@ CatDocは、圏論（Category Theory）の概念を使ってドキュメント�
 - **圏論ベースの構造化**: オブジェクト（ドキュメント）、射（関係）、カテゴリ、関手、自然変換を使ってドキュメントを整理
 - **Markdownインポート**: YAMLフロントマター付きのMarkdownファイルをオブジェクトとしてインポート
 - **パス探索**: オブジェクト間の変換パスを探索
-- **検証機能**: 圏論の公理（恒等射、結合法則など）を検証
+- **証明つきの検証**: 圏論の公理（恒等射、合成、結合法則など）を、Lean で正しさを証明した検証器 `catdoc-verify` で検証
 - **REST API**: Webダッシュボード用のAPIサーバー
 - **グラフ可視化**: カテゴリ構造をノードとエッジで可視化
 - **MCPサーバー**: AI assistants（Claude, Cursor等）からの利用をサポート
@@ -56,9 +56,13 @@ CatDocは圏論（Category Theory）の数学的構造をドキュメント管�
 ## インストール
 
 ```bash
-# リポジトリをクローン
-git clone https://github.com/your-username/category-doc-tool.git
+# リポジトリをクローン(検証器 catdoc-verified は submodule)
+git clone --recurse-submodules https://github.com/your-username/category-doc-tool.git
 cd category-doc-tool
+# すでにクローンしてあるなら: git submodule update --init
+
+# 検証器 catdoc-verify をビルド(Lean 4 の elan が要る)
+bun run build:verifier
 
 # 依存関係をインストール
 bun install
@@ -66,6 +70,8 @@ bun install
 # CLIをビルド
 bun run build
 ```
+
+npm から入れる場合(`bunx @mayyya/catdoc-mcp` など)は、実行ファイルがパッケージに入っているので、ビルドは要りません(Bun 1.3 以上)。
 
 ## クイックスタート
 
@@ -96,60 +102,96 @@ catdoc import docs/math/*.md --domain mathematics
 ### 3. カテゴリ構造の検証
 
 ```bash
-catdoc validate
+catdoc validate          # 項目ごとに ✓ / ✗ を表示
+catdoc validate --json   # 検証器の結果を JSON のまま表示
 ```
 
-`validate`コマンドは圏論の公理に基づいてドキュメント構造の整合性を検証します。
+検証の規則を決めるのは、証明つきの検証器 `catdoc-verify`(Lean 4 で書いた [catdoc-verified](https://github.com/yokoyamadonuts/catdoc-verified)。`vendor/catdoc-verified/` に submodule として取り込んでいます)です。
+カテゴリ、関手、自然変換が圏論の法則を満たすかどうか(恒等射、合成の表、結合律、単位律、関手の保存、自然性など)の判定と、誤りの文言は、すべて `catdoc-verify` が決めます。
+検証器が「正しい」と言えばデータは本当に法則を満たし、検証器が出した誤りは本当の法則の破れである、ということは Lean で証明してあります。
+CatDoc 側は、YAML を検証器の入力に直して結果を受け取るだけで、判定を足したり、文言を書き換えたり、項目を並べ替えたり落としたりしません。
+誤りの一覧(文言の表)は `vendor/catdoc-verified/README.md` の「誤りの文言」を見てください。
 
-#### カテゴリの検証
+#### 恒等射の印と合成の表
 
-| 検証項目 | 説明 | エラー/警告 |
-|---------|------|-----------|
-| **恒等射の存在** | 各オブジェクトに恒等射（`id-<object-id>`）が存在するか | エラー |
-| **射の参照整合性** | 射のsource/targetが存在するオブジェクトを参照しているか | エラー |
-| **合成の閉包性** | 合成可能な射のペア（f: A→B, g: B→C）に対して合成射（g∘f: A→C）が存在するか | 警告 |
+検証器は、恒等射と合成を YAML に書いてあるとおりに読みます。補ったり、推測したりはしません。
 
-```
-# 恒等射がない場合のエラー例
-[my-category] Object 'doc-001' lacks an identity morphism (id: doc-001 → doc-001)
+- 各オブジェクトの恒等射には、射に `identity: true` を書きます(射の `id` は何でもかまいません)。恒等射がないオブジェクトは誤りになります。
+- 射の合成は、カテゴリの `compositions` に1行ずつ書きます。`first` を先に、`then` をあとに通ったときの合成が `result` です(`then∘first = result`)。恒等射との合成を除き、合成できる射の組は、すべて表に書く必要があります。書き忘れは `Missing composition` の誤りになります。
 
-# 合成射がない場合の警告例
-[my-category] Missing composition: review∘implement (requirements → deployment)
-```
-
-#### 関手の検証
-
-| 検証項目 | 説明 | エラー/警告 |
-|---------|------|-----------|
-| **ソース/ターゲットカテゴリの存在** | 関手が参照するカテゴリが存在するか | エラー |
-| **オブジェクトマッピングの完全性** | ソースカテゴリの全オブジェクトがマッピングされているか | エラー/警告 |
-| **マッピング先の存在** | マッピング先のオブジェクトがターゲットカテゴリに存在するか | エラー |
-| **恒等射の保存** | F(id_A) = id_{F(A)} が成り立つか | エラー |
-
-```
-# オブジェクトがマッピングされていない場合
-[req-to-test] Object 'REQ-003' is not mapped by functor 'req-to-test'
-
-# 恒等射の保存が破れている場合
-[F] Functor 'F' does not preserve identity for object 'A': F(id_A) should be id_F(A)
+```yaml
+categories:
+  - id: docs
+    name: Docs
+    objects:
+      - { id: req, title: Requirements, domain: docs }
+      - { id: design, title: Design, domain: docs }
+      - { id: impl, title: Implementation, domain: docs }
+    morphisms:
+      - { id: id-req, name: id, source: req, target: req, identity: true }
+      - { id: id-design, name: id, source: design, target: design, identity: true }
+      - { id: id-impl, name: id, source: impl, target: impl, identity: true }
+      - { id: req-to-design, name: refines, source: req, target: design }
+      - { id: design-to-impl, name: implements, source: design, target: impl }
+      - { id: req-to-impl, name: traces, source: req, target: impl }
+    compositions:
+      - { first: req-to-design, then: design-to-impl, result: req-to-impl }
 ```
 
-#### 自然変換の検証
+`identity` を書かない古い YAML も読み込めますが、検証では「恒等射がない」誤りになります。`identity` に真偽値以外を書くと、読み込みの誤りです。
 
-| 検証項目 | 説明 | エラー/警告 |
-|---------|------|-----------|
-| **ソース/ターゲット関手の存在** | 自然変換が参照する関手が存在するか | エラー |
-| **コンポーネントの完全性** | ソースカテゴリの全オブジェクトに対してコンポーネントが定義されているか | エラー |
-| **コンポーネント射の存在** | コンポーネントとして指定された射が存在するか | エラー |
-| **コンポーネントの型整合性** | η_A: F(A) → G(A) の型が正しいか | エラー |
+#### CLI の出力と終了コード
 
 ```
-# コンポーネントがない場合
-[eta] Natural transformation 'eta' is missing component for object 'A'
+Categories (1)
+  ✗ docs
+      Missing composition: design-to-impl∘req-to-design (req → impl)
+Functors (0)
+Natural transformations (0)
 
-# コンポーネントの型が間違っている場合
-[eta] Component η_A has wrong source: expected 'F(A)', got 'X'
+✗ 1 error in 1 of 1 items
 ```
+
+`--json` では、`catdoc-verify` の結果をそのまま1行で書きます(下の「検証結果の形」)。
+
+| 終了コード | 意味 |
+|-----------|------|
+| `0` | すべての項目が valid |
+| `1` | どれかの項目に誤りがある |
+| `2` | 検証できなかった(読めない YAML、実行ファイルが見つからない・異常終了・タイムアウトなど)。理由は標準エラー出力に出る |
+
+#### 検証結果の形(`VerificationReport`)
+
+```json
+{
+  "categories": [
+    { "errors": ["Missing composition: ..."], "id": "docs", "name": "Docs", "valid": false, "warnings": [] }
+  ],
+  "functors": [],
+  "naturalTransformations": [],
+  "valid": false
+}
+```
+
+- 項目(カテゴリ、関手、自然変換)は入力の順に並び、`{errors, id, name, valid, warnings}` を持ちます。`errors` が空のとき `valid` は `true` です。`warnings` はいつも空の配列です(警告はなくなりました)。
+- 最上位の `valid` は、すべての項目が valid のときだけ `true` です。
+- 以前の `isValid`、`summary`、`timestamp`、`categoriesChecked` などはありません。
+
+#### 検証器 `catdoc-verify` の場所と対応する環境
+
+実行ファイルは npm パッケージの `native/` に入っています。対応する環境は **macOS arm64**(`darwin-arm64`)と **Linux x64**(`linux-x64`)だけです。
+Linux では glibc 2.36 以上が必要です(musl の環境、Alpine などでは動きません)。ほかの環境(Windows、Linux arm64、macOS x64)では、実行ファイルを自分で用意して `CATDOC_VERIFY_PATH` で指すまで、検証は「`catdoc-verify` is not available for ...」という誤りで止まります。
+
+実行ファイルを探す順:
+
+1. 環境変数 `CATDOC_VERIFY_PATH`
+2. パッケージの `native/catdoc-verify-<platform>-<arch>`
+3. `vendor/catdoc-verified/build/bin/catdoc-verify`(開発用)
+
+| 変数名 | 説明 | デフォルト |
+|-------|------|----------|
+| `CATDOC_VERIFY_PATH` | 使う `catdoc-verify` の実行ファイルのパス | (上の順で探す) |
+| `CATDOC_VERIFY_TIMEOUT_MS` | 検証器を待つ時間(ミリ秒)。超えると検証の失敗として止める | `10000` |
 
 ### 4. オブジェクトの一覧表示
 
@@ -222,6 +264,17 @@ categories:
         name: structure
         source: set-theory
         target: group-theory
+      - id: id-set-theory
+        name: id
+        source: set-theory
+        target: set-theory
+        identity: true
+      - id: id-group-theory
+        name: id
+        source: group-theory
+        target: group-theory
+        identity: true
+    compositions: []   # 合成できる組が増えたら、first / then / result を書く
 
 functors:
   - id: F
@@ -284,8 +337,10 @@ Document content here...
 | GET | `/api/functors/:id` | 関手詳細 |
 | GET | `/api/natural-transformations` | 自然変換一覧 |
 | GET | `/api/graph` | グラフデータ（可視化用） |
-| POST | `/api/validate` | 構造の検証 |
+| POST | `/api/validate` | 構造の検証(`VerificationReport` を返す) |
 | POST | `/api/trace` | パス探索 |
+
+`POST /api/validate` は、検証の結果 `VerificationReport`(上の「検証結果の形」)をステータス 200 で返します。誤りのある項目があっても 200 です(`valid` で見分けます)。検証そのものができなかったとき(実行ファイルがない、異常終了、タイムアウト)は、ステータス 500 で `{"error": "<理由>"}` を返します。
 
 ## MCPサーバー
 
@@ -310,7 +365,7 @@ catdoc mcp --dashboard --port 3000
   "mcpServers": {
     "catdoc": {
       "command": "bunx",
-      "args": ["@anthropic-ai/catdoc-mcp"],
+      "args": ["@mayyya/catdoc-mcp"],
       "env": {
         "CATDOC_PROJECT_PATH": "/path/to/your/project"
       }
@@ -331,10 +386,10 @@ catdoc mcp --dashboard --port 3000
 | `catdoc_import_document` | ドキュメントインポート |
 | `catdoc_list_morphisms` | 射一覧取得 |
 | `catdoc_show_morphism` | 射詳細表示 |
-| `catdoc_validate` | 全体検証 |
-| `catdoc_validate_category` | カテゴリ公理検証 |
-| `catdoc_validate_functor` | 関手公理検証 |
-| `catdoc_validate_natural_transformation` | 自然変換検証 |
+| `catdoc_validate` | 全体検証。`VerificationReport` を返す。`categoryId` を渡すと、そのカテゴリの項目だけ返す |
+| `catdoc_validate_category` | カテゴリの項目(`VerificationEntry`)を返す |
+| `catdoc_validate_functor` | 関手の項目を返す |
+| `catdoc_validate_natural_transformation` | 自然変換の項目を返す |
 | `catdoc_trace` | パス探索 |
 | `catdoc_search` | キーワード検索 |
 | `catdoc_list_functors` | 関手一覧取得 |
@@ -343,6 +398,8 @@ catdoc mcp --dashboard --port 3000
 | `catdoc_show_natural_transformation` | 自然変換詳細表示 |
 | `catdoc_get_graph` | グラフデータ取得 |
 
+検証の道具は、どれも `catdoc-verify` の結果(またはその1項目 `{errors, id, name, valid, warnings}`)をそのまま JSON で返します。指した ID の項目がなければ「見つからない」誤り、検証そのものができなければ、その理由を `isError` の結果で返します。
+
 ### 環境変数
 
 | 変数名 | 説明 | デフォルト |
@@ -350,6 +407,8 @@ catdoc mcp --dashboard --port 3000
 | `CATDOC_PROJECT_PATH` | プロジェクトルートパス | カレントディレクトリ |
 | `CATDOC_DASHBOARD` | ダッシュボード起動 (`true`/`false`) | `false` |
 | `CATDOC_DASHBOARD_PORT` | ダッシュボードポート | `3000` |
+| `CATDOC_VERIFY_PATH` | `catdoc-verify` のパス(上の「検証器の場所」) | `native/` か `vendor/` |
+| `CATDOC_VERIFY_TIMEOUT_MS` | 検証器を待つ時間(ミリ秒) | `10000` |
 
 ## プロジェクト構造
 
@@ -361,7 +420,8 @@ src/
 │   └── interfaces/   # リポジトリインターフェース
 ├── infrastructure/   # インフラ層
 │   ├── database/     # データベース接続（Neo4j, Turso）
-│   └── parsers/      # パーサー（YAML, Markdown）
+│   ├── parsers/      # パーサー（YAML, Markdown）
+│   └── verifier/     # catdoc-verify の探索と呼び出し
 ├── application/      # アプリケーション層
 │   ├── cli/          # CLIコマンド
 │   └── api/          # REST API
@@ -379,6 +439,9 @@ bun test
 
 # 型チェック
 bun run typecheck
+
+# 検証器のビルド(vendor/catdoc-verified)
+bun run build:verifier
 
 # ビルド
 bun run build

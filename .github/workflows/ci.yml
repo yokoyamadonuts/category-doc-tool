@@ -1,0 +1,106 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.3
+      - name: Install elan
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build catdoc-verify
+        run: bun run build:verifier
+      - run: bun install --frozen-lockfile
+      - run: bun run ci
+
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin-arm64
+            runner: macos-14
+            container: ""
+          # Built in Debian bookworm (glibc 2.36), like upstream, so that the
+          # executable also runs on older glibc than the runner's.
+          - platform: linux-x64
+            runner: ubuntu-24.04
+            container: debian:bookworm
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    steps:
+      # The container has nothing: git is needed before checkout (submodules),
+      # build-essential for the C toolchain pieces, unzip for setup-bun.
+      - name: Install packages (container)
+        if: matrix.container != ''
+        run: apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates build-essential unzip xz-utils
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Trust the checkout (container)
+        if: matrix.container != ''
+        run: git config --global --add safe.directory '*'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.3
+      - name: Install elan
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build catdoc-verify
+        run: bun run build:verifier
+      - name: The executable reports the commit of the submodule
+        run: test "$(vendor/catdoc-verified/build/bin/catdoc-verify --commit)" = "$(git -C vendor/catdoc-verified rev-parse HEAD)"
+      - name: Name the executable by platform
+        run: |
+          mkdir -p out
+          cp vendor/catdoc-verified/build/bin/catdoc-verify "out/catdoc-verify-${{ matrix.platform }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: catdoc-verify-${{ matrix.platform }}
+          path: out/catdoc-verify-${{ matrix.platform }}
+          if-no-files-found: error
+
+  package:
+    needs: [test, native]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.3
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: catdoc-verify-*
+          path: artifacts
+          merge-multiple: true
+      # Artifacts lose the executable bit; pack-native restores it, and checks
+      # --commit of the one that runs here (linux-x64). Both files are required.
+      - name: Put the executables in native/
+        run: bun scripts/pack-native.ts artifacts
+      - name: Both executables are in the package
+        run: |
+          npm pack --dry-run --json > pack.json
+          bun -e '
+            const files = JSON.parse(await Bun.file("pack.json").text())[0].files.map((f) => f.path);
+            for (const want of ["native/catdoc-verify-darwin-arm64", "native/catdoc-verify-linux-x64"]) {
+              if (!files.includes(want)) { console.error("missing from the package: " + want); process.exit(1); }
+            }
+            console.log("package lists " + files.length + " files, both executables included");
+          '

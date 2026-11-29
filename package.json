@@ -1,6 +1,6 @@
 {
   "name": "@mayyya/catdoc-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Category-theoretic documentation tool with MCP server support for AI assistants",
   "module": "src/index.ts",
   "type": "module",
@@ -14,9 +14,13 @@
   },
   "files": [
     "src",
+    "native",
     "README.md",
     "LICENSE"
   ],
+  "engines": {
+    "bun": ">=1.3"
+  },
   "keywords": [
     "mcp",
     "model-context-protocol",
