@@ -87,6 +87,9 @@ program
   .command("validate")
   .description("Validate category structure and axioms")
   .option("--json", "Print the verifier's report as JSON")
+  // A usage error (unknown option such as the removed --categories) is "could not
+  // validate", exit 2, not 1 ("errors found"). --help keeps exit code 0.
+  .exitOverride((error) => process.exit(error.exitCode === 0 ? 0 : 2))
   .action(async (options) => {
     try {
       // Load configuration

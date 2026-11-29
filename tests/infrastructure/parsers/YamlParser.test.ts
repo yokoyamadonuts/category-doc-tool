@@ -174,6 +174,11 @@ ${catExtra}
       expect(config.categories[0].compositions).toEqual([]);
     });
 
+    it("identity: が空(null)なら書かないのと同じで false", () => {
+      const config = parser.parseContent(base("        identity:", ""));
+      expect(config.categories[0].morphisms[0].identity).toBe(false);
+    });
+
     it("identity が真偽値でなければ読み込みで誤り", () => {
       expect(() =>
         parser.parseContent(base('        identity: "yes"', ""))

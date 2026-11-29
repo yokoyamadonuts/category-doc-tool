@@ -133,7 +133,11 @@ const morphismSchema = z.object({
   name: z.string().min(1),
   source: z.string().min(1),
   target: z.string().min(1),
-  identity: z.boolean().default(false),
+  // An empty `identity:` is null in YAML; like catdoc-verify, treat it as not written.
+  identity: z
+    .boolean()
+    .nullish()
+    .transform((value) => value ?? false),
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
 

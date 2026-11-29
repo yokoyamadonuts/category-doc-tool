@@ -41,6 +41,8 @@ export function findEntry(
 /**
  * The report as text for people: one line per item, the errors of an invalid
  * item under it, then a summary. Items and messages are printed as they are.
+ * ✓ and ✗ follow the verifier's `valid` of each entry and of the report;
+ * only the counts in the summary are taken from the error lists.
  */
 export function formatReport(report: VerificationReport): string {
   const sections: [string, VerificationEntry[]][] = [
@@ -57,20 +59,16 @@ export function formatReport(report: VerificationReport): string {
     lines.push(`${label} (${entries.length})`);
     for (const entry of entries) {
       total += 1;
-      if (entry.errors.length === 0) {
-        lines.push(`  ✓ ${entry.id}`);
-        continue;
-      }
-      invalidItems += 1;
+      if (!entry.valid) invalidItems += 1;
       errorCount += entry.errors.length;
-      lines.push(`  ✗ ${entry.id}`);
+      lines.push(`  ${entry.valid ? "✓" : "✗"} ${entry.id}`);
       for (const error of entry.errors) lines.push(`      ${error}`);
     }
   }
 
   lines.push("");
   lines.push(
-    errorCount === 0
+    report.valid
       ? `✓ All ${total} items are valid`
       : `✗ ${errorCount} ${errorCount === 1 ? "error" : "errors"} in ${invalidItems} of ${total} items`
   );

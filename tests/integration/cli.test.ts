@@ -17,6 +17,7 @@ import { listObjects, listMorphisms, listCategories } from "../../src/applicatio
 import { showObject, showCategory, showFunctor } from "../../src/application/cli/show";
 import { formatReport } from "../../src/application/cli/validate";
 import { toVerifierInput } from "../../src/infrastructure/verifier/input";
+import { locateVerifier } from "../../src/infrastructure/verifier/locate";
 import { YamlParser } from "../../src/infrastructure/parsers/YamlParser";
 import { createCategory } from "../../src/domain/entities/Category";
 import { createCategoryObject } from "../../src/domain/entities/Object";
@@ -536,7 +537,6 @@ describe("catdoc validate (subprocess)", () => {
   const repoRoot = join(import.meta.dir, "..", "..");
   const entry = join(repoRoot, "src", "index.ts");
   const fakeDir = join(repoRoot, "tests", "fixtures", "fake-verify");
-  const verifyExe = join(repoRoot, "vendor", "catdoc-verified", "build", "bin", "catdoc-verify");
   const dirs: string[] = [];
 
   afterEach(() => {
@@ -614,7 +614,8 @@ describe("catdoc validate (subprocess)", () => {
   it("--json は catdoc-verify の出力そのまま", async () => {
     const dir = exampleProject("math-docs");
     const config = await new YamlParser().parse(join(dir, ".catdoc", "category.yaml"));
-    const direct = Bun.spawn([verifyExe], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+    // The same executable the CLI picks (native/ before the vendor build).
+    const direct = Bun.spawn([locateVerifier()], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
     direct.stdin.write(JSON.stringify(toVerifierInput(config)));
     direct.stdin.end();
     const expected = (await new Response(direct.stdout).text()).replace(/\n$/, "");
@@ -725,10 +726,19 @@ describe("catdoc validate (subprocess)", () => {
     expect(result.stdout.trim()).toBe(pkg.version);
   });
 
-  it("使われていなかった --categories は受け付けない", async () => {
+  it("使われていなかった --categories は受け付けず、使い方の誤りとして終了コード 2", async () => {
     const result = await run(exampleProject("dev-project"), ["validate", "--categories"]);
 
-    expect(result.code).not.toBe(0);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("--categories");
+    expect(result.stdout).toBe("");
+  });
+
+  it("validate --help は終了コード 0", async () => {
+    const result = await run(exampleProject("dev-project"), ["validate", "--help"]);
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("--json");
   });
 });
 
@@ -781,5 +791,20 @@ describe("formatReport", () => {
 
     expect(one.split("\n").at(-1)).toBe("✗ 1 error in 1 of 1 items");
     expect(ok.split("\n").at(-1)).toBe("✓ All 2 items are valid");
+  });
+
+  it("✓ と ✗ は誤りの数ではなく catdoc-verify の valid で決める", () => {
+    const text = formatReport({
+      categories: [{ ...entry("a"), valid: false }],
+      functors: [],
+      naturalTransformations: [],
+      valid: false,
+    });
+
+    expect(text).toBe(
+      ["Categories (1)", "  ✗ a", "Functors (0)", "Natural transformations (0)", "", "✗ 0 errors in 1 of 1 items"].join(
+        "\n"
+      )
+    );
   });
 });

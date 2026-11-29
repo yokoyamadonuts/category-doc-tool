@@ -39,10 +39,12 @@ async function validateEntry(
 }
 
 export function registerValidateTools(server: McpServer, context: ToolContext): void {
-  // catdoc_validate - Full validation
+  // catdoc_validate - the whole report
   server.tool(
     "catdoc_validate",
-    "Validate all category structures, functors, and natural transformations",
+    "Run catdoc-verify on the project and return its VerificationReport: an entry with errors for every category, " +
+      "functor and natural transformation, and whether all are valid. With categoryId, return only that " +
+      "category's VerificationEntry",
     {
       categoryId: z.string().optional().describe("Validate only a specific category"),
     },
@@ -52,10 +54,11 @@ export function registerValidateTools(server: McpServer, context: ToolContext): 
         : validate(context)
   );
 
-  // catdoc_validate_category - Category axioms validation
+  // catdoc_validate_category - one category's entry
   server.tool(
     "catdoc_validate_category",
-    "Validate category axioms: identity morphisms, reference integrity, composition closure",
+    "Run catdoc-verify and return the VerificationEntry of one category. Checked: identity morphisms, morphism " +
+      "endpoints, the composition table, associativity and the unit law",
     {
       categoryId: z.string().describe("The ID of the category to validate"),
     },
@@ -63,10 +66,11 @@ export function registerValidateTools(server: McpServer, context: ToolContext): 
       validateEntry(context, "category", params.categoryId, `Category '${params.categoryId}' not found`)
   );
 
-  // catdoc_validate_functor - Functor axioms validation
+  // catdoc_validate_functor - one functor's entry
   server.tool(
     "catdoc_validate_functor",
-    "Validate functor axioms: category existence, object mapping, identity preservation",
+    "Run catdoc-verify and return the VerificationEntry of one functor. Checked: the source and target categories " +
+      "exist, every object and morphism is mapped, direction is preserved, identities and composition are preserved",
     {
       functorId: z.string().describe("The ID of the functor to validate"),
     },
@@ -74,10 +78,11 @@ export function registerValidateTools(server: McpServer, context: ToolContext): 
       validateEntry(context, "functor", params.functorId, `Functor '${params.functorId}' not found`)
   );
 
-  // catdoc_validate_natural_transformation - Natural transformation validation
+  // catdoc_validate_natural_transformation - one natural transformation's entry
   server.tool(
     "catdoc_validate_natural_transformation",
-    "Validate natural transformation: functor existence, component completeness, type correctness",
+    "Run catdoc-verify and return the VerificationEntry of one natural transformation. Checked: the functors exist " +
+      "and share categories, every object has a component with the right source and target, and naturality",
     {
       id: z.string().describe("The ID of the natural transformation to validate"),
     },
