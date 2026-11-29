@@ -45,7 +45,8 @@
     "lint:fix": "eslint src/ tests/ --fix",
     "typecheck": "tsc --noEmit",
     "check": "bun run typecheck && bun run lint && bun run test",
-    "ci": "bun run lint && bun run typecheck && bun run test"
+    "ci": "bun run lint && bun run typecheck && bun run test",
+    "build:verifier": "cd vendor/catdoc-verified && scripts/build-exe.sh"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
