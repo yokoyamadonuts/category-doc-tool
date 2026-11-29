@@ -33,7 +33,7 @@ jobs:
       matrix:
         include:
           - platform: darwin-arm64
-            runner: macos-14
+            runner: macos-latest
             container: ""
           # Built in Debian bookworm (glibc 2.36), like upstream, so that the
           # executable also runs on older glibc than the runner's.
