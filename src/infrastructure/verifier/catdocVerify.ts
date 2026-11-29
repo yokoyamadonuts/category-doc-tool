@@ -55,7 +55,11 @@ function spawnVerifier(path: string): VerifierProcess {
   try {
     return Bun.spawn([path], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   } catch (error) {
-    throw new VerifierError(`failed to start catdoc-verify at ${path}: ${describe(error)}`);
+    throw new VerifierError(
+      `failed to start catdoc-verify at ${path}: ${describe(error)}` +
+        " (the bundled executables run on macOS arm64 and Linux x64 with glibc 2.36 or later;" +
+        " elsewhere, such as musl Linux, set CATDOC_VERIFY_PATH to a catdoc-verify built for the system)"
+    );
   }
 }
 
@@ -70,7 +74,8 @@ async function writeInput(proc: VerifierProcess, input: Uint8Array): Promise<voi
 }
 
 async function stopVerifier(proc: VerifierProcess): Promise<void> {
-  proc.kill();
+  // SIGKILL, not SIGTERM: a child that traps or ignores SIGTERM would keep `exited` pending forever.
+  proc.kill("SIGKILL");
   // Wait until the child is reaped so that no process is left behind.
   await proc.exited;
 }

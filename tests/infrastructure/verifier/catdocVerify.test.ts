@@ -197,32 +197,40 @@ describe("runVerifier (本物の catdoc-verify)", () => {
   );
 });
 
-describe("runVerifier (偽の実行ファイル)", () => {
-  it(
-    "返らなければタイムアウトで VerifierError、子プロセスを残さない",
-    async () => {
-      const dir = mkdtempSync(join(tmpdir(), "catdoc-hang-"));
-      const pidFile = join(dir, "pid");
-      // exec keeps the pid, so the recorded pid is the one runVerifier spawned and must kill.
-      const wrapper = join(dir, "hang-with-pid.sh");
-      writeFileSync(wrapper, `#!/bin/sh\necho "$$" > "${pidFile}"\nexec "${join(fakeDir, "hang.sh")}"\n`, {
-        mode: 0o755,
-      });
-      try {
-        const started = Date.now();
-        const error = await rejection(runVerifier(small, { path: wrapper, timeoutMs: 500 }));
-        const elapsed = Date.now() - started;
+/**
+ * Runs the given hanging fake with a 500 ms timeout and checks that runVerifier
+ * gives up promptly and leaves no process behind.
+ */
+async function expectTimeoutKills(fake: string): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), "catdoc-hang-"));
+  const pidFile = join(dir, "pid");
+  // exec keeps the pid, so the recorded pid is the one runVerifier spawned and must kill.
+  const wrapper = join(dir, "hang-with-pid.sh");
+  writeFileSync(wrapper, `#!/bin/sh\necho "$$" > "${pidFile}"\nexec "${join(fakeDir, fake)}"\n`, {
+    mode: 0o755,
+  });
+  try {
+    const started = Date.now();
+    const error = await rejection(runVerifier(small, { path: wrapper, timeoutMs: 500 }));
+    const elapsed = Date.now() - started;
 
-        expect(error).toBeInstanceOf(VerifierError);
-        expect(error.message).toBe("catdoc-verify timed out after 500 ms");
-        expect(elapsed).toBeLessThan(3000);
-        const pid = Number(readFileSync(pidFile, "utf8").trim());
-        expect(pid).toBeGreaterThan(0);
-        expect(() => process.kill(pid, 0)).toThrow();
-      } finally {
-        rmSync(dir, { recursive: true, force: true });
-      }
-    },
+    expect(error).toBeInstanceOf(VerifierError);
+    expect(error.message).toBe("catdoc-verify timed out after 500 ms");
+    expect(elapsed).toBeLessThan(3000);
+    const pid = Number(readFileSync(pidFile, "utf8").trim());
+    expect(pid).toBeGreaterThan(0);
+    expect(() => process.kill(pid, 0)).toThrow();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe("runVerifier (偽の実行ファイル)", () => {
+  it("返らなければタイムアウトで VerifierError、子プロセスを残さない", () => expectTimeoutKills("hang.sh"), 5000);
+
+  it(
+    "SIGTERM を無視する子でもタイムアウトですぐ返り、子プロセスを残さない",
+    () => expectTimeoutKills("hang-ignore-term.sh"),
     5000
   );
 
@@ -271,6 +279,9 @@ describe("runVerifier (偽の実行ファイル)", () => {
 
     expect(error).toBeInstanceOf(VerifierError);
     expect(error.message).toContain("does-not-exist");
+    // On musl Linux an existing glibc executable also fails to start with ENOENT.
+    expect(error.message).toContain("glibc");
+    expect(error.message).toContain("CATDOC_VERIFY_PATH");
   });
 
   it("実行できないファイルなら VerifierError", async () => {
