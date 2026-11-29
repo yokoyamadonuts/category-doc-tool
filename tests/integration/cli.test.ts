@@ -9,7 +9,7 @@ import { mkdirSync, rmSync, existsSync, writeFileSync } from "fs";
 import { join } from "path";
 import { initProject } from "../../src/application/cli/init";
 import { importDocument, importDocuments } from "../../src/application/cli/import";
-import { validateAll } from "../../src/application/cli/validate";
+import { validateProject } from "../../src/application/cli/validate";
 import { searchObjects } from "../../src/application/cli/search";
 import { tracePath } from "../../src/application/cli/trace";
 import { listObjects, listMorphisms, listCategories } from "../../src/application/cli/list";
@@ -18,7 +18,6 @@ import { YamlParser } from "../../src/infrastructure/parsers/YamlParser";
 import { createCategory } from "../../src/domain/entities/Category";
 import { createCategoryObject } from "../../src/domain/entities/Object";
 import { createMorphism } from "../../src/domain/entities/Morphism";
-import { createFunctor } from "../../src/domain/entities/Functor";
 
 describe("CLI Integration Tests", () => {
   const testDir = join(import.meta.dir, ".test-project");
@@ -86,20 +85,14 @@ Testing the import workflow.
       expect(importResult.object!.title).toBe("Test Document");
       expect(importResult.object!.domain).toBe("integration-test");
 
-      // Step 3: Validate categories (using example from category.yaml)
+      // Step 3: Validate the template category.yaml as generated
       const parser = new YamlParser();
       const config = await parser.parse(join(testDir, ".catdoc", "category.yaml"));
-      const entities = parser.toEntities(config);
 
-      const validateResult = validateAll({
-        categories: entities.categories,
-        functors: entities.functors,
-        naturalTransformations: entities.naturalTransformations,
-      });
+      const report = await validateProject(config);
 
-      // Template category may have validation warnings about missing identity morphisms
-      // but should not have critical errors about missing objects
-      expect(validateResult.summary.categoriesChecked).toBeGreaterThan(0);
+      expect(report.categories.length).toBeGreaterThan(0);
+      expect(report.valid).toBe(true);
     });
 
     it("should import multiple documents in batch", async () => {
@@ -282,87 +275,126 @@ Content for ${doc.title}.
   // ============================================================================
 
   describe("Validation Integration", () => {
-    it("should validate a complete category structure", () => {
-      const objects = [
-        createCategoryObject("v-obj-1", "Object 1", "test"),
-        createCategoryObject("v-obj-2", "Object 2", "test"),
-        createCategoryObject("v-obj-3", "Object 3", "test"),
-      ];
+    const parse = (yaml: string) => new YamlParser().parseContent(yaml);
 
-      const morphisms = [
-        createMorphism("v-m-1", "f", "v-obj-1", "v-obj-2"),
-        createMorphism("v-m-2", "g", "v-obj-2", "v-obj-3"),
-        createMorphism("v-m-3", "id_1", "v-obj-1", "v-obj-1", { isIdentity: true }),
-        createMorphism("v-m-4", "id_2", "v-obj-2", "v-obj-2", { isIdentity: true }),
-        createMorphism("v-m-5", "id_3", "v-obj-3", "v-obj-3", { isIdentity: true }),
-      ];
+    it("should validate a complete category structure", async () => {
+      const report = await validateProject(
+        parse(`categories:
+  - id: v-cat
+    name: Valid Category
+    objects:
+      - { id: v-obj-1, title: Object 1, domain: test }
+      - { id: v-obj-2, title: Object 2, domain: test }
+      - { id: v-obj-3, title: Object 3, domain: test }
+    morphisms:
+      - { id: v-m-1, name: f, source: v-obj-1, target: v-obj-2 }
+      - { id: v-m-2, name: g, source: v-obj-2, target: v-obj-3 }
+      - { id: v-m-gf, name: g∘f, source: v-obj-1, target: v-obj-3 }
+      - { id: v-m-3, name: id_1, source: v-obj-1, target: v-obj-1, identity: true }
+      - { id: v-m-4, name: id_2, source: v-obj-2, target: v-obj-2, identity: true }
+      - { id: v-m-5, name: id_3, source: v-obj-3, target: v-obj-3, identity: true }
+    compositions:
+      - { first: v-m-1, then: v-m-2, result: v-m-gf }
+`)
+      );
 
-      const category = createCategory("v-cat", "Valid Category", objects, morphisms);
-
-      const result = validateAll({
-        categories: [category],
+      expect(report).toEqual({
+        categories: [{ errors: [], id: "v-cat", name: "Valid Category", valid: true, warnings: [] }],
         functors: [],
         naturalTransformations: [],
+        valid: true,
       });
-
-      expect(result.isValid).toBe(true);
-      expect(result.summary.categoriesChecked).toBe(1);
     });
 
-    it("should detect invalid morphism references", () => {
-      const objects = [createCategoryObject("bad-obj-1", "Object 1", "test")];
+    it("should detect invalid morphism references", async () => {
+      const report = await validateProject(
+        parse(`categories:
+  - id: bad-cat
+    name: Invalid Category
+    objects:
+      - { id: bad-obj-1, title: Object 1, domain: test }
+    morphisms:
+      - { id: id-bad-obj-1, name: id, source: bad-obj-1, target: bad-obj-1, identity: true }
+      - { id: bad-m-1, name: f, source: bad-obj-1, target: non-existent-object }
+`)
+      );
 
-      const morphisms = [
-        createMorphism("bad-m-1", "f", "bad-obj-1", "non-existent-object"),
-      ];
-
-      const category = createCategory("bad-cat", "Invalid Category", objects, morphisms);
-
-      const result = validateAll({
-        categories: [category],
-        functors: [],
-        naturalTransformations: [],
-      });
-
-      expect(result.isValid).toBe(false);
-      expect(result.errors.length).toBeGreaterThan(0);
+      expect(report.valid).toBe(false);
+      expect(report.categories[0].valid).toBe(false);
+      expect(report.categories[0].errors).toContain(
+        "Morphism 'bad-m-1' has undefined target object 'non-existent-object'"
+      );
     });
 
-    it("should validate functors between categories", () => {
-      const catA = createCategory(
-        "func-cat-a",
-        "Category A",
-        [createCategoryObject("a1", "A1", "test"), createCategoryObject("a2", "A2", "test")],
-        [createMorphism("ma", "f", "a1", "a2")]
+    it("should validate functors between categories", async () => {
+      const report = await validateProject(
+        parse(`categories:
+  - id: func-cat-a
+    name: Category A
+    objects:
+      - { id: a1, title: A1, domain: test }
+      - { id: a2, title: A2, domain: test }
+    morphisms:
+      - { id: id-a1, name: id, source: a1, target: a1, identity: true }
+      - { id: id-a2, name: id, source: a2, target: a2, identity: true }
+      - { id: ma, name: f, source: a1, target: a2 }
+  - id: func-cat-b
+    name: Category B
+    objects:
+      - { id: b1, title: B1, domain: test }
+      - { id: b2, title: B2, domain: test }
+    morphisms:
+      - { id: id-b1, name: id, source: b1, target: b1, identity: true }
+      - { id: id-b2, name: id, source: b2, target: b2, identity: true }
+      - { id: mb, name: g, source: b1, target: b2 }
+functors:
+  - id: F
+    name: Test Functor
+    sourceCategory: func-cat-a
+    targetCategory: func-cat-b
+    objectMapping: { a1: b1, a2: b2 }
+    morphismMapping: { ma: mb }
+`)
       );
 
-      const catB = createCategory(
-        "func-cat-b",
-        "Category B",
-        [createCategoryObject("b1", "B1", "test"), createCategoryObject("b2", "B2", "test")],
-        [createMorphism("mb", "g", "b1", "b2")]
-      );
-
-      const functor = createFunctor(
-        "F",
-        "Test Functor",
-        "func-cat-a",
-        "func-cat-b",
-        new Map([
-          ["a1", "b1"],
-          ["a2", "b2"],
-        ]),
-        new Map([["ma", "mb"]])
-      );
-
-      const result = validateAll({
-        categories: [catA, catB],
-        functors: [functor],
-        naturalTransformations: [],
-      });
-
-      expect(result.summary.functorsChecked).toBe(1);
+      // The identities are not mapped, which the verifier reports in its own words.
+      expect(report.functors).toEqual([
+        {
+          errors: [
+            "Morphism 'id-a1' is not mapped by functor 'F'",
+            "Morphism 'id-a2' is not mapped by functor 'F'",
+          ],
+          id: "F",
+          name: "Test Functor",
+          valid: false,
+          warnings: [],
+        },
+      ]);
     });
+  });
+
+  // ============================================================================
+  // Example Projects
+  // ============================================================================
+
+  describe("Example Projects", () => {
+    const examplesDir = join(import.meta.dir, "..", "..", "examples");
+
+    for (const name of ["dev-project", "math-docs"]) {
+      it(`examples の ${name} はすべて valid`, async () => {
+        const config = await new YamlParser().parse(join(examplesDir, name, "category.yaml"));
+
+        const report = await validateProject(config);
+
+        const failing = [
+          ...report.categories,
+          ...report.functors,
+          ...report.naturalTransformations,
+        ].filter((entry) => !entry.valid);
+        expect(failing).toEqual([]);
+        expect(report.valid).toBe(true);
+      });
+    }
   });
 
   // ============================================================================
@@ -474,16 +506,21 @@ naturalTransformations: []
       expect(entities.categories[0].objects).toHaveLength(2);
       expect(entities.categories[0].morphisms).toHaveLength(1);
 
-      // Validate the parsed structure
-      const validationResult = validateAll({
-        categories: entities.categories,
-        functors: entities.functors,
-        naturalTransformations: entities.naturalTransformations,
-      });
+      // Without identity morphisms the category is not valid; the verifier names each object.
+      const report = await validateProject(config);
 
-      // The minimal category structure is valid even without identity morphisms
-      // (identity morphisms are just warnings, not errors for basic validation)
-      expect(validationResult.summary.categoriesChecked).toBe(1);
+      expect(report.categories).toEqual([
+        {
+          errors: [
+            "Object 'custom-obj-1' lacks an identity morphism (id: custom-obj-1 → custom-obj-1)",
+            "Object 'custom-obj-2' lacks an identity morphism (id: custom-obj-2 → custom-obj-2)",
+          ],
+          id: "custom-cat",
+          name: "Custom Category",
+          valid: false,
+          warnings: [],
+        },
+      ]);
     });
   });
 });

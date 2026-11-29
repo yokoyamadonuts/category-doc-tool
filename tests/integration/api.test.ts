@@ -4,69 +4,79 @@
  *
  * Tests the complete API workflow with real data through the Hono server.
  */
-import { describe, expect, it, beforeAll } from "bun:test";
+import { describe, expect, it, beforeAll, afterEach } from "bun:test";
+import { join } from "path";
 import { createApp, type DataStore } from "../../src/application/api/server";
-import { createCategory } from "../../src/domain/entities/Category";
-import { createCategoryObject } from "../../src/domain/entities/Object";
-import { createMorphism } from "../../src/domain/entities/Morphism";
-import { createFunctor } from "../../src/domain/entities/Functor";
-import { createNaturalTransformation } from "../../src/domain/entities/NaturalTransformation";
+import { YamlParser, type CategoryConfig } from "../../src/infrastructure/parsers/YamlParser";
+
+const crashVerifier = join(import.meta.dir, "..", "fixtures", "fake-verify", "crash.sh");
 
 describe("API Integration Tests", () => {
   // ==========================================================================
   // Test Data Setup
   // ==========================================================================
 
-  const mathObjects = [
-    createCategoryObject("set", "Set Theory", "mathematics"),
-    createCategoryObject("group", "Group Theory", "mathematics"),
-    createCategoryObject("ring", "Ring Theory", "mathematics"),
-    createCategoryObject("field", "Field Theory", "mathematics"),
-  ];
-
-  const mathMorphisms = [
-    createMorphism("set-to-group", "structure", "set", "group"),
-    createMorphism("group-to-ring", "addition", "group", "ring"),
-    createMorphism("ring-to-field", "division", "ring", "field"),
-    createMorphism("set-id", "id_set", "set", "set", { isIdentity: true }),
-  ];
-
-  const mathCategory = createCategory("math", "Mathematics", mathObjects, mathMorphisms);
-
-  const csObjects = [
-    createCategoryObject("type", "Type Systems", "programming"),
-    createCategoryObject("monad", "Monad Patterns", "programming"),
-  ];
-
-  const csMorphisms = [createMorphism("type-to-monad", "lift", "type", "monad")];
-
-  const csCategory = createCategory("cs", "Computer Science", csObjects, csMorphisms);
-
-  const testFunctor = createFunctor(
-    "F",
-    "Math to CS Functor",
-    "math",
-    "cs",
-    new Map([
-      ["set", "type"],
-      ["group", "monad"],
-    ]),
-    new Map([["set-to-group", "type-to-monad"]])
-  );
-
-  const testNatTrans = createNaturalTransformation(
-    "eta",
-    "Identity Transform",
-    "F",
-    "F",
-    new Map([["set", "set-id"]])
-  );
-
-  const testData: DataStore = {
-    categories: [mathCategory, csCategory],
-    functors: [testFunctor],
-    naturalTransformations: [testNatTrans],
+  const testConfig: CategoryConfig = {
+    categories: [
+      {
+        id: "math",
+        name: "Mathematics",
+        objects: [
+          { id: "set", title: "Set Theory", domain: "mathematics" },
+          { id: "group", title: "Group Theory", domain: "mathematics" },
+          { id: "ring", title: "Ring Theory", domain: "mathematics" },
+          { id: "field", title: "Field Theory", domain: "mathematics" },
+        ],
+        morphisms: [
+          { id: "set-to-group", name: "structure", source: "set", target: "group", identity: false },
+          { id: "group-to-ring", name: "addition", source: "group", target: "ring", identity: false },
+          { id: "ring-to-field", name: "division", source: "ring", target: "field", identity: false },
+          {
+            id: "set-id",
+            name: "id_set",
+            source: "set",
+            target: "set",
+            identity: true,
+            metadata: { isIdentity: true },
+          },
+        ],
+        compositions: [],
+      },
+      {
+        id: "cs",
+        name: "Computer Science",
+        objects: [
+          { id: "type", title: "Type Systems", domain: "programming" },
+          { id: "monad", title: "Monad Patterns", domain: "programming" },
+        ],
+        morphisms: [
+          { id: "type-to-monad", name: "lift", source: "type", target: "monad", identity: false },
+        ],
+        compositions: [],
+      },
+    ],
+    functors: [
+      {
+        id: "F",
+        name: "Math to CS Functor",
+        sourceCategory: "math",
+        targetCategory: "cs",
+        objectMapping: { set: "type", group: "monad" },
+        morphismMapping: { "set-to-group": "type-to-monad" },
+      },
+    ],
+    naturalTransformations: [
+      {
+        id: "eta",
+        name: "Identity Transform",
+        sourceFunctor: "F",
+        targetFunctor: "F",
+        components: { set: "set-id" },
+      },
+    ],
   };
+
+  const testData: DataStore = { config: testConfig, ...new YamlParser().toEntities(testConfig) };
 
   let app: ReturnType<typeof createApp>;
 
@@ -356,28 +366,50 @@ describe("API Integration Tests", () => {
   // ==========================================================================
 
   describe("Validate API", () => {
-    it("should validate the complete structure", async () => {
+    const savedPath = process.env.CATDOC_VERIFY_PATH;
+
+    afterEach(() => {
+      if (savedPath === undefined) {
+        delete process.env.CATDOC_VERIFY_PATH;
+      } else {
+        process.env.CATDOC_VERIFY_PATH = savedPath;
+      }
+    });
+
+    it("POST /api/validate は VerificationReport を 200 で返す", async () => {
       const res = await apiPost("/api/validate", {});
       expect(res.status).toBe(200);
 
       const data = await res.json();
-      // Validation may report warnings about missing identity morphisms
-      // but the core structure should be checked
-      expect(data.summary).toBeDefined();
-      expect(data.summary.categoriesChecked).toBe(2);
-      expect(data.summary.functorsChecked).toBe(1);
-      expect(data.errors).toBeDefined();
-      expect(data.warnings).toBeDefined();
+      expect(Object.keys(data).sort()).toEqual([
+        "categories",
+        "functors",
+        "naturalTransformations",
+        "valid",
+      ]);
+      expect(data.valid).toBe(false);
+      expect(data.categories.map((c: { id: string }) => c.id)).toEqual(["math", "cs"]);
+      expect(data.functors.map((f: { id: string }) => f.id)).toEqual(["F"]);
+      expect(data.naturalTransformations.map((n: { id: string }) => n.id)).toEqual(["eta"]);
+      for (const entry of [...data.categories, ...data.functors, ...data.naturalTransformations]) {
+        expect(Object.keys(entry).sort()).toEqual(["errors", "id", "name", "valid", "warnings"]);
+        expect(entry.warnings).toEqual([]);
+      }
+      // The verifier's messages are passed through as is, without an "[<id>] " prefix.
+      expect(data.categories[0].errors).toContain(
+        "Object 'group' lacks an identity morphism (id: group → group)"
+      );
     });
 
-    it("should return validation errors and warnings", async () => {
-      const res = await apiPost("/api/validate", {});
-      const data = await res.json();
+    it("検証が失敗したら 500 で {error}", async () => {
+      process.env.CATDOC_VERIFY_PATH = crashVerifier;
 
-      expect(data.errors).toBeDefined();
-      expect(data.warnings).toBeDefined();
-      expect(Array.isArray(data.errors)).toBe(true);
-      expect(Array.isArray(data.warnings)).toBe(true);
+      const res = await apiPost("/api/validate", {});
+      expect(res.status).toBe(500);
+
+      const data = await res.json();
+      expect(Object.keys(data)).toEqual(["error"]);
+      expect(data.error).toContain("catdoc-verify exited with code");
     });
   });
 
@@ -509,8 +541,8 @@ describe("API Integration Tests", () => {
       // 5. Validate the structure
       const validateRes = await apiPost("/api/validate", {});
       const validateData = await validateRes.json();
-      expect(validateData.summary).toBeDefined();
-      expect(validateData.summary.categoriesChecked).toBeGreaterThan(0);
+      expect(validateRes.status).toBe(200);
+      expect(validateData.categories.length).toBeGreaterThan(0);
 
       // 6. Trace a path
       if (catDetail.category.objects.length >= 2) {

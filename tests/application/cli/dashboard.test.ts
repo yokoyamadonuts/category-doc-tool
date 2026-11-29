@@ -7,9 +7,8 @@ import {
   createDashboardServer,
   type DashboardServer,
 } from "../../../src/application/cli/dashboard";
-import { createCategory } from "../../../src/domain/entities/Category";
-import { createCategoryObject } from "../../../src/domain/entities/Object";
-import { createMorphism } from "../../../src/domain/entities/Morphism";
+import type { DataStore } from "../../../src/application/api/server";
+import { YamlParser, type CategoryConfig } from "../../../src/infrastructure/parsers/YamlParser";
 
 describe("CLI Dashboard Command", () => {
   let server: DashboardServer | null = null;
@@ -22,21 +21,24 @@ describe("CLI Dashboard Command", () => {
   });
 
   // Test data
-  const testCategory = createCategory(
-    "test-cat",
-    "Test Category",
-    [
-      createCategoryObject("obj-1", "Object 1", "test"),
-      createCategoryObject("obj-2", "Object 2", "test"),
+  const testConfig: CategoryConfig = {
+    categories: [
+      {
+        id: "test-cat",
+        name: "Test Category",
+        objects: [
+          { id: "obj-1", title: "Object 1", domain: "test" },
+          { id: "obj-2", title: "Object 2", domain: "test" },
+        ],
+        morphisms: [{ id: "m-1", name: "f", source: "obj-1", target: "obj-2", identity: false }],
+        compositions: [],
+      },
     ],
-    [createMorphism("m-1", "f", "obj-1", "obj-2")]
-  );
-
-  const testData = {
-    categories: [testCategory],
     functors: [],
     naturalTransformations: [],
   };
+
+  const testData: DataStore = { config: testConfig, ...new YamlParser().toEntities(testConfig) };
 
   // TEST-DASHBOARD-001: Server creation
   describe("createDashboardServer", () => {

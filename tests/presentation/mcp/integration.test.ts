@@ -15,8 +15,35 @@ import { createFunctor } from "../../../src/domain/entities/Functor";
 import { createNaturalTransformation } from "../../../src/domain/entities/NaturalTransformation";
 
 // Import MCP helper functions and types
-import { loadEntities, isProjectInitialized } from "../../../src/presentation/mcp/tools/helpers";
+import { loadConfig, loadEntities, isProjectInitialized } from "../../../src/presentation/mcp/tools/helpers";
 import { createToolResult, createErrorResult } from "../../../src/presentation/mcp/types";
+import { createMcpServer } from "../../../src/presentation/mcp/server";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+
+const crashVerifier = join(import.meta.dir, "..", "..", "fixtures", "fake-verify", "crash.sh");
+
+type CallResult = { isError?: boolean; data: unknown };
+
+/** Calls a tool on the real CatDoc MCP server for the given project. */
+async function callTool(
+  projectPath: string,
+  name: string,
+  args: Record<string, unknown>
+): Promise<CallResult> {
+  const server = createMcpServer({ projectPath });
+  const client = new Client({ name: "catdoc-test", version: "0.0.0" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const result = await client.callTool({ name, arguments: args });
+    const content = result.content as { type: string; text: string }[];
+    return { isError: result.isError as boolean | undefined, data: JSON.parse(content[0].text) };
+  } finally {
+    await client.close();
+    await server.close();
+  }
+}
 
 describe("MCP Server Integration Tests", () => {
   const testDir = join(import.meta.dir, ".mcp-test-project");
@@ -272,52 +299,147 @@ describe("MCP Server Integration Tests", () => {
   // ============================================================================
 
   describe("Validation Tools (REQ-MCP-005)", () => {
-    it("should format validation result correctly", () => {
-      const validationResult = {
-        isValid: true,
-        errors: [],
-        warnings: ["Category 'cat-1' lacks identity morphisms"],
-        summary: {
-          categoriesChecked: 2,
-          functorsChecked: 1,
-          naturalTransformationsChecked: 0,
-          totalErrors: 0,
-          totalWarnings: 1,
-        },
-      };
+    // One valid category, one with a missing identity, a functor and a natural transformation.
+    const projectYaml = `categories:
+  - id: good
+    name: Good
+    objects:
+      - { id: a, title: A, domain: test }
+    morphisms:
+      - { id: id-a, name: id, source: a, target: a, identity: true }
+  - id: bad
+    name: Bad
+    objects:
+      - { id: b, title: B, domain: test }
+functors:
+  - id: F
+    name: F
+    sourceCategory: good
+    targetCategory: good
+    objectMapping: { a: a }
+    morphismMapping: { id-a: id-a }
+naturalTransformations:
+  - id: eta
+    name: η
+    sourceFunctor: F
+    targetFunctor: F
+    components: { a: id-a }
+`;
+    const good = { errors: [], id: "good", name: "Good", valid: true, warnings: [] };
+    const bad = {
+      errors: ["Object 'b' lacks an identity morphism (id: b → b)"],
+      id: "bad",
+      name: "Bad",
+      valid: false,
+      warnings: [],
+    };
+    const functorEntry = { errors: [], id: "F", name: "F", valid: true, warnings: [] };
+    const etaEntry = { errors: [], id: "eta", name: "η", valid: true, warnings: [] };
 
-      const result = createToolResult(validationResult);
-      const parsed = JSON.parse(result.content[0].text);
+    const savedPath = process.env.CATDOC_VERIFY_PATH;
 
-      expect(parsed.isValid).toBe(true);
-      expect(parsed.errors).toHaveLength(0);
-      expect(parsed.warnings).toHaveLength(1);
-      expect(parsed.summary.categoriesChecked).toBe(2);
+    beforeEach(() => {
+      mkdirSync(join(testDir, ".catdoc"), { recursive: true });
+      writeFileSync(join(testDir, ".catdoc", "category.yaml"), projectYaml);
     });
 
-    it("should format invalid validation result correctly", () => {
-      const validationResult = {
-        isValid: false,
-        errors: [
-          "Morphism 'm-1' references non-existent target 'missing-obj'",
-          "Functor 'F' references non-existent source category",
-        ],
-        warnings: [],
-        summary: {
-          categoriesChecked: 1,
-          functorsChecked: 1,
-          naturalTransformationsChecked: 0,
-          totalErrors: 2,
-          totalWarnings: 0,
-        },
-      };
+    afterEach(() => {
+      if (savedPath === undefined) {
+        delete process.env.CATDOC_VERIFY_PATH;
+      } else {
+        process.env.CATDOC_VERIFY_PATH = savedPath;
+      }
+    });
 
-      const result = createToolResult(validationResult);
-      const parsed = JSON.parse(result.content[0].text);
+    it("loadConfig は category.yaml を CategoryConfig として読む", async () => {
+      const config = await loadConfig({ projectPath: testDir });
 
-      expect(parsed.isValid).toBe(false);
-      expect(parsed.errors).toHaveLength(2);
-      expect(parsed.summary.totalErrors).toBe(2);
+      expect(config.categories.map((c) => c.id)).toEqual(["good", "bad"]);
+      expect(config.categories[0].morphisms[0].identity).toBe(true);
+    });
+
+    it("loadConfig は読めないとき loadEntities と同じ誤りにする", async () => {
+      rmSync(join(testDir, ".catdoc"), { recursive: true });
+
+      await expect(loadConfig({ projectPath: testDir })).rejects.toThrow(
+        /^Failed to load CatDoc project: .*Is this a CatDoc project\? Run catdoc_init first\.$/
+      );
+    });
+
+    it("catdoc_validate は VerificationReport を返す", async () => {
+      const result = await callTool(testDir, "catdoc_validate", {});
+
+      expect(result.isError).toBeFalsy();
+      expect(result.data).toEqual({
+        categories: [good, bad],
+        functors: [functorEntry],
+        naturalTransformations: [etaEntry],
+        valid: false,
+      });
+    });
+
+    it("catdoc_validate に categoryId を渡すとその VerificationEntry を返す", async () => {
+      const result = await callTool(testDir, "catdoc_validate", { categoryId: "bad" });
+
+      expect(result.isError).toBeFalsy();
+      expect(result.data).toEqual(bad);
+    });
+
+    it("catdoc_validate_category は VerificationEntry を返す", async () => {
+      const result = await callTool(testDir, "catdoc_validate_category", { categoryId: "good" });
+
+      expect(result.isError).toBeFalsy();
+      expect(result.data).toEqual(good);
+    });
+
+    it("catdoc_validate_functor は VerificationEntry を返す", async () => {
+      const result = await callTool(testDir, "catdoc_validate_functor", { functorId: "F" });
+
+      expect(result.isError).toBeFalsy();
+      expect(result.data).toEqual(functorEntry);
+    });
+
+    it("catdoc_validate_natural_transformation は VerificationEntry を返す", async () => {
+      const result = await callTool(testDir, "catdoc_validate_natural_transformation", { id: "eta" });
+
+      expect(result.isError).toBeFalsy();
+      expect(result.data).toEqual(etaEntry);
+    });
+
+    it("見つからない ID は今と同じ誤り", async () => {
+      expect(await callTool(testDir, "catdoc_validate", { categoryId: "nope" })).toEqual({
+        isError: true,
+        data: { error: "Category 'nope' not found" },
+      });
+      expect(await callTool(testDir, "catdoc_validate_category", { categoryId: "nope" })).toEqual({
+        isError: true,
+        data: { error: "Category 'nope' not found" },
+      });
+      expect(await callTool(testDir, "catdoc_validate_functor", { functorId: "nope" })).toEqual({
+        isError: true,
+        data: { error: "Functor 'nope' not found" },
+      });
+      expect(
+        await callTool(testDir, "catdoc_validate_natural_transformation", { id: "nope" })
+      ).toEqual({
+        isError: true,
+        data: { error: "Natural transformation 'nope' not found" },
+      });
+    });
+
+    it("検証が失敗したら isError の結果", async () => {
+      process.env.CATDOC_VERIFY_PATH = crashVerifier;
+
+      for (const [name, args] of [
+        ["catdoc_validate", {}],
+        ["catdoc_validate_category", { categoryId: "good" }],
+        ["catdoc_validate_functor", { functorId: "F" }],
+        ["catdoc_validate_natural_transformation", { id: "eta" }],
+      ] as const) {
+        const result = await callTool(testDir, name, args);
+        expect(result.isError).toBe(true);
+        expect((result.data as { error: string }).error).toContain("catdoc-verify exited with code");
+      }
     });
   });
 
@@ -620,6 +742,18 @@ describe("MCP Server Integration Tests", () => {
 
       const parsed = JSON.parse(listResult.content[0].text);
       expect(parsed.categories).toBeDefined();
+
+      // Step 6: Validate the freshly initialized project through the MCP tool
+      const validateResult = await callTool(testDir, "catdoc_validate", {});
+      expect(validateResult.isError).toBeFalsy();
+      expect(validateResult.data).toEqual({
+        categories: [
+          { errors: [], id: "example-category", name: "Example Category", valid: true, warnings: [] },
+        ],
+        functors: [],
+        naturalTransformations: [],
+        valid: true,
+      });
     });
 
     it("should handle custom category.yaml with complex structure", async () => {

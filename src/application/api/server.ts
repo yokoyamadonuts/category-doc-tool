@@ -13,7 +13,8 @@ import type { CategoryObject } from "../../domain/entities/Object";
 import type { Morphism } from "../../domain/entities/Morphism";
 import type { Functor } from "../../domain/entities/Functor";
 import type { NaturalTransformation } from "../../domain/entities/NaturalTransformation";
-import { validateAll } from "../cli/validate";
+import type { CategoryConfig } from "../../infrastructure/parsers/YamlParser";
+import { validateProject } from "../cli/validate";
 import { tracePath } from "../cli/trace";
 
 // =============================================================================
@@ -21,9 +22,11 @@ import { tracePath } from "../cli/trace";
 // =============================================================================
 
 /**
- * Data store for the API
+ * Data store for the API.
+ * `config` is the parsed category.yaml that validation reads; the entities serve the other routes.
  */
 export type DataStore = {
+  config: CategoryConfig;
   categories: Category[];
   functors: Functor[];
   naturalTransformations: NaturalTransformation[];
@@ -315,18 +318,11 @@ export function createApp(data: DataStore): Hono {
   // ==========================================================================
 
   app.post("/api/validate", async (c) => {
-    const result = validateAll({
-      categories: data.categories,
-      functors: data.functors,
-      naturalTransformations: data.naturalTransformations,
-    });
-
-    return c.json({
-      isValid: result.isValid,
-      errors: result.errors,
-      warnings: result.warnings,
-      summary: result.summary,
-    });
+    try {
+      return c.json(await validateProject(data.config));
+    } catch (error) {
+      return c.json({ error: error instanceof Error ? error.message : String(error) }, 500);
+    }
   });
 
   // ==========================================================================

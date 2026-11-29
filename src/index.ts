@@ -11,7 +11,7 @@ import { Command } from "commander";
 // Import CLI commands
 import { initProject } from "./application/cli/init";
 import { importDocuments } from "./application/cli/import";
-import { validateAll } from "./application/cli/validate";
+import { validateProject } from "./application/cli/validate";
 import { searchObjects } from "./application/cli/search";
 import { tracePath, traceDomainPath } from "./application/cli/trace";
 import { listObjects, listMorphisms, listCategories } from "./application/cli/list";
@@ -89,32 +89,12 @@ program
       // Load configuration
       const parser = new YamlParser();
       const config = await parser.parse(".catdoc/category.yaml");
-      const entities = parser.toEntities(config);
 
-      const result = validateAll({
-        categories: entities.categories,
-        functors: entities.functors,
-        naturalTransformations: entities.naturalTransformations,
-      });
+      const report = await validateProject(config);
+      console.log(JSON.stringify(report, null, 2));
 
-      // Display results
-      console.log("\nValidation Results:");
-      console.log(`  Categories: ${result.summary.categoriesChecked}`);
-      console.log(`  Functors: ${result.summary.functorsChecked}`);
-      console.log(`  Natural Transformations: ${result.summary.naturalTransformationsChecked}`);
-      console.log();
-
-      if (result.isValid) {
-        console.log("✓ All validations passed");
-      } else {
-        console.log("✗ Validation failed");
-        result.errors.forEach((err) => console.error(`  Error: ${err}`));
+      if (!report.valid) {
         process.exit(1);
-      }
-
-      if (result.warnings.length > 0) {
-        console.log();
-        result.warnings.forEach((warn) => console.warn(`  Warning: ${warn}`));
       }
     } catch (error) {
       console.error("Error:", error instanceof Error ? error.message : error);
@@ -395,6 +375,7 @@ program
 
       const server = createDashboardServer(
         {
+          config,
           categories: entities.categories,
           functors: entities.functors,
           naturalTransformations: entities.naturalTransformations,

@@ -61,6 +61,24 @@ categories:
         target: obj-2
         metadata:
           description: An example morphism from obj-1 to obj-2
+      # Every object needs exactly one identity morphism, marked with identity: true
+      - id: id-obj-1
+        name: id
+        source: obj-1
+        target: obj-1
+        identity: true
+      - id: id-obj-2
+        name: id
+        source: obj-2
+        target: obj-2
+        identity: true
+    # Composition table: when one morphism ends where another starts, their
+    # composite must be listed (then∘first = result). Pairs with an identity
+    # follow from the unit law and need no row. Example:
+    # compositions:
+    #   - first: morph-1
+    #     then: morph-2
+    #     result: morph-3
 
 functors: []
 # Example functor:
