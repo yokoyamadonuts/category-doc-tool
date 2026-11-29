@@ -94,13 +94,30 @@ jobs:
       # --commit of the one that runs here (linux-x64). Both files are required.
       - name: Put the executables in native/
         run: bun scripts/pack-native.ts artifacts
-      - name: Both executables are in the package
+      # The same check as prepublishOnly: both files, mode 755.
+      - name: native/ is ready to publish
+        run: bun scripts/pack-native.ts --check
+      # The .tgz made here is the file to publish (`npm publish <tgz>`).
+      - name: Pack
         run: |
-          npm pack --dry-run --json > pack.json
+          mkdir -p pack
+          npm pack --json --pack-destination pack > pack.json
+      - name: Both executables are in the package, with mode 755
+        run: |
           bun -e '
-            const files = JSON.parse(await Bun.file("pack.json").text())[0].files.map((f) => f.path);
+            const [pack] = JSON.parse(await Bun.file("pack.json").text());
             for (const want of ["native/catdoc-verify-darwin-arm64", "native/catdoc-verify-linux-x64"]) {
-              if (!files.includes(want)) { console.error("missing from the package: " + want); process.exit(1); }
+              const file = pack.files.find((f) => f.path === want);
+              if (!file) { console.error("missing from the package: " + want); process.exit(1); }
+              if ((file.mode & 0o777) !== 0o755) {
+                console.error(want + " has mode " + (file.mode & 0o777).toString(8) + " in the package, expected 755");
+                process.exit(1);
+              }
             }
-            console.log("package lists " + files.length + " files, both executables included");
+            console.log(pack.filename + " lists " + pack.files.length + " files, both executables included with mode 755");
           '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-package
+          path: pack/*.tgz
+          if-no-files-found: error

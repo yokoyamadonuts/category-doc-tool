@@ -142,6 +142,19 @@ categories:
 
 #### CLI の出力と終了コード
 
+上の YAML は正しいので、`catdoc validate` は次のように表示し、終了コード 0 で終わります。
+
+```
+Categories (1)
+  ✓ docs
+Functors (0)
+Natural transformations (0)
+
+✓ All 1 items are valid
+```
+
+上の YAML から `compositions` の2行(`compositions:` とその下の行)を消すと、合成 `design-to-impl∘req-to-design` が表にないので、次のように表示し、終了コード 1 で終わります。
+
 ```
 Categories (1)
   ✗ docs
@@ -158,7 +171,7 @@ Natural transformations (0)
 |-----------|------|
 | `0` | すべての項目が valid |
 | `1` | どれかの項目に誤りがある |
-| `2` | 検証できなかった(読めない YAML、実行ファイルが見つからない・異常終了・タイムアウトなど)。理由は標準エラー出力に出る |
+| `2` | 検証できなかった(使い方の誤り(`--categories` など知らないオプション)、読めない YAML、実行ファイルが見つからない・異常終了・タイムアウトなど)。理由は標準エラー出力に出る |
 
 #### 検証結果の形(`VerificationReport`)
 
@@ -446,6 +459,18 @@ bun run build:verifier
 # ビルド
 bun run build
 ```
+
+### リリース(npm への公開)
+
+公開するパッケージには、`native/` に2つの実行ファイル `catdoc-verify-darwin-arm64` と `catdoc-verify-linux-x64` が要ります。
+片方だけのパッケージを公開すると、もう片方の環境では検証が「`catdoc-verify` is not available for ...」で止まります。
+公開はメンテナが手で行います。CI は公開しません。
+
+1. CI(`.github/workflows/ci.yml`)の `package` job が作った成果物 `npm-package` を、GitHub Actions の実行結果の画面から落とし、中の `.tgz` を取り出します。この `.tgz` は、両方の実行ファイルが入り、モード 755 であることを CI が確かめたものです。
+2. `npm publish <取り出した .tgz>` で公開します。
+
+手元のディレクトリから公開する場合は、CI の `native` job の成果物(両方の実行ファイル)を1つのディレクトリに置き、`bun scripts/pack-native.ts <そのディレクトリ>` で `native/` に入れてから `npm publish` します。
+`package.json` の `prepublishOnly`(`bun scripts/pack-native.ts --check`)が、`native/` に両方の実行ファイルがモード 755 でなければ、ディレクトリからの `npm publish` を止めます(`.tgz` を渡す公開では `prepublishOnly` は走りません)。
 
 ## ライセンス
 
