@@ -63,6 +63,7 @@ async function startDashboard(options: McpServerOptions): Promise<void> {
 
     const dashboardServer = createDashboardServer(
       {
+        config,
         categories: entities.categories,
         functors: entities.functors,
         naturalTransformations: entities.naturalTransformations,

@@ -6,6 +6,8 @@ import { describe, expect, it, beforeEach, afterEach } from "bun:test";
 import { existsSync, mkdirSync, rmSync, readFileSync } from "fs";
 import { join } from "path";
 import { initProject } from "../../../src/application/cli/init";
+import { validateProject } from "../../../src/application/cli/validate";
+import { YamlParser } from "../../../src/infrastructure/parsers/YamlParser";
 
 describe("CLI Init Command", () => {
   const testDir = "/tmp/catdoc-test-init";
@@ -168,6 +170,36 @@ describe("CLI Init Command", () => {
 
       // Should have natural transformations section
       expect(content).toContain("naturalTransformations:");
+    });
+
+    it("init のひな形はそのまま valid", async () => {
+      await initProject({ projectPath: testDir });
+
+      const config = await new YamlParser().parse(join(testDir, ".catdoc", "category.yaml"));
+      const report = await validateProject(config);
+
+      expect(report).toEqual({
+        categories: [
+          { errors: [], id: "example-category", name: "Example Category", valid: true, warnings: [] },
+        ],
+        functors: [],
+        naturalTransformations: [],
+        valid: true,
+      });
+    });
+
+    it("init のひな形は2つの対象に恒等射を持ち、compositions の書き方を示す", async () => {
+      await initProject({ projectPath: testDir });
+
+      const content = readFileSync(join(testDir, ".catdoc", "category.yaml"), "utf-8");
+      const config = new YamlParser().parseContent(content);
+
+      expect(config.categories[0].morphisms.filter((m) => m.identity)).toEqual([
+        { id: "id-obj-1", name: "id", source: "obj-1", target: "obj-1", identity: true },
+        { id: "id-obj-2", name: "id", source: "obj-2", target: "obj-2", identity: true },
+      ]);
+      expect(content).toMatch(/#\s*compositions:/);
+      expect(content).toMatch(/#\s*- first: .*\n\s*#\s*then: .*\n\s*#\s*result: /);
     });
 
     it("should generate example document template", async () => {

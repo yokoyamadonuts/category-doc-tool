@@ -1,153 +1,97 @@
 /**
  * Validation Tools
  * Implements: REQ-MCP-005
+ *
+ * Every tool runs catdoc-verify on the whole project and returns its report,
+ * or the one entry of it that was asked for, unchanged.
  */
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { ToolContext } from "../types.js";
+import type { ToolContext, ToolResult } from "../types.js";
 import { createToolResult, createErrorResult } from "../types.js";
-import { loadEntities } from "./helpers.js";
-import {
-  validateAll,
-  validateCategories,
-  validateFunctors,
-  validateNaturalTransformations,
-} from "../../../application/cli/validate.js";
+import { loadConfig } from "./helpers.js";
+import { findEntry, validateProject, type EntryKind } from "../../../application/cli/validate.js";
+
+/** Verify the project and return the whole report. */
+async function validate(context: ToolContext): Promise<ToolResult> {
+  try {
+    return createToolResult(await validateProject(await loadConfig(context)));
+  } catch (error) {
+    return createErrorResult((error as Error).message);
+  }
+}
+
+/** Verify the project and return the entry of the given kind and id. */
+async function validateEntry(
+  context: ToolContext,
+  kind: EntryKind,
+  id: string,
+  notFound: string
+): Promise<ToolResult> {
+  try {
+    const report = await validateProject(await loadConfig(context));
+    const entry = findEntry(report, kind, id);
+    return entry ? createToolResult(entry) : createErrorResult(notFound);
+  } catch (error) {
+    return createErrorResult((error as Error).message);
+  }
+}
 
 export function registerValidateTools(server: McpServer, context: ToolContext): void {
-  // catdoc_validate - Full validation
+  // catdoc_validate - the whole report
   server.tool(
     "catdoc_validate",
-    "Validate all category structures, functors, and natural transformations",
+    "Run catdoc-verify on the project and return its VerificationReport: an entry with errors for every category, " +
+      "functor and natural transformation, and whether all are valid. With categoryId, return only that " +
+      "category's VerificationEntry",
     {
       categoryId: z.string().optional().describe("Validate only a specific category"),
     },
-    async (params) => {
-      try {
-        const entities = await loadEntities(context);
-
-        if (params.categoryId) {
-          // Validate specific category
-          const category = entities.categories.find((c) => c.id === params.categoryId);
-          if (!category) {
-            return createErrorResult(`Category '${params.categoryId}' not found`);
-          }
-          const result = validateCategories([category]);
-          return createToolResult(result);
-        }
-
-        // Validate all
-        const result = validateAll({
-          categories: entities.categories,
-          functors: entities.functors,
-          naturalTransformations: entities.naturalTransformations,
-        });
-
-        return createToolResult(result);
-      } catch (error) {
-        return createErrorResult((error as Error).message);
-      }
-    }
+    async (params) =>
+      params.categoryId
+        ? validateEntry(context, "category", params.categoryId, `Category '${params.categoryId}' not found`)
+        : validate(context)
   );
 
-  // catdoc_validate_category - Category axioms validation
+  // catdoc_validate_category - one category's entry
   server.tool(
     "catdoc_validate_category",
-    "Validate category axioms: identity morphisms, reference integrity, composition closure",
+    "Run catdoc-verify and return the VerificationEntry of one category. Checked: identity morphisms, morphism " +
+      "endpoints, the composition table, associativity and the unit law",
     {
       categoryId: z.string().describe("The ID of the category to validate"),
     },
-    async (params) => {
-      try {
-        const entities = await loadEntities(context);
-        const category = entities.categories.find((c) => c.id === params.categoryId);
-
-        if (!category) {
-          return createErrorResult(`Category '${params.categoryId}' not found`);
-        }
-
-        const result = validateCategories([category]);
-        return createToolResult({
-          categoryId: params.categoryId,
-          ...result,
-          validations: {
-            identityMorphisms: "Checks that each object has an identity morphism",
-            referenceIntegrity: "Checks that morphism sources/targets exist",
-            compositionClosure: "Warns if composable morphisms lack composition",
-          },
-        });
-      } catch (error) {
-        return createErrorResult((error as Error).message);
-      }
-    }
+    async (params) =>
+      validateEntry(context, "category", params.categoryId, `Category '${params.categoryId}' not found`)
   );
 
-  // catdoc_validate_functor - Functor axioms validation
+  // catdoc_validate_functor - one functor's entry
   server.tool(
     "catdoc_validate_functor",
-    "Validate functor axioms: category existence, object mapping, identity preservation",
+    "Run catdoc-verify and return the VerificationEntry of one functor. Checked: the source and target categories " +
+      "exist, every object and morphism is mapped, direction is preserved, identities and composition are preserved",
     {
       functorId: z.string().describe("The ID of the functor to validate"),
     },
-    async (params) => {
-      try {
-        const entities = await loadEntities(context);
-        const functor = entities.functors.find((f) => f.id === params.functorId);
-
-        if (!functor) {
-          return createErrorResult(`Functor '${params.functorId}' not found`);
-        }
-
-        const result = validateFunctors([functor], entities.categories);
-        return createToolResult({
-          functorId: params.functorId,
-          ...result,
-          validations: {
-            categoryExistence: "Checks source/target categories exist",
-            objectMappingCompleteness: "Checks all source objects are mapped",
-            identityPreservation: "Checks F(id_A) = id_{F(A)}",
-          },
-        });
-      } catch (error) {
-        return createErrorResult((error as Error).message);
-      }
-    }
+    async (params) =>
+      validateEntry(context, "functor", params.functorId, `Functor '${params.functorId}' not found`)
   );
 
-  // catdoc_validate_natural_transformation - Natural transformation validation
+  // catdoc_validate_natural_transformation - one natural transformation's entry
   server.tool(
     "catdoc_validate_natural_transformation",
-    "Validate natural transformation: functor existence, component completeness, type correctness",
+    "Run catdoc-verify and return the VerificationEntry of one natural transformation. Checked: the functors exist " +
+      "and share categories, every object has a component with the right source and target, and naturality",
     {
       id: z.string().describe("The ID of the natural transformation to validate"),
     },
-    async (params) => {
-      try {
-        const entities = await loadEntities(context);
-        const natTrans = entities.naturalTransformations.find((n) => n.id === params.id);
-
-        if (!natTrans) {
-          return createErrorResult(`Natural transformation '${params.id}' not found`);
-        }
-
-        const result = validateNaturalTransformations(
-          [natTrans],
-          entities.functors,
-          entities.categories
-        );
-        return createToolResult({
-          naturalTransformationId: params.id,
-          ...result,
-          validations: {
-            functorExistence: "Checks source/target functors exist",
-            componentCompleteness: "Checks all objects have components",
-            typeCorrectness: "Checks η_A: F(A) → G(A) types",
-          },
-        });
-      } catch (error) {
-        return createErrorResult((error as Error).message);
-      }
-    }
+    async (params) =>
+      validateEntry(
+        context,
+        "naturalTransformation",
+        params.id,
+        `Natural transformation '${params.id}' not found`
+      )
   );
 }

@@ -2,51 +2,58 @@
  * Hono API Server Tests
  * Verifies: REQ-VIS-001, REQ-VIS-003
  */
-import { describe, expect, it } from "bun:test";
-import { createApp } from "../../../src/application/api/server";
-import { createCategory } from "../../../src/domain/entities/Category";
-import { createCategoryObject } from "../../../src/domain/entities/Object";
-import { createMorphism } from "../../../src/domain/entities/Morphism";
-import { createFunctor } from "../../../src/domain/entities/Functor";
-import { createNaturalTransformation } from "../../../src/domain/entities/NaturalTransformation";
+import { afterEach, describe, expect, it } from "bun:test";
+import { join } from "path";
+import { createApp, type DataStore } from "../../../src/application/api/server";
+import { YamlParser, type CategoryConfig } from "../../../src/infrastructure/parsers/YamlParser";
+
+const crashVerifier = join(import.meta.dir, "..", "..", "fixtures", "fake-verify", "crash.sh");
+
+/** Builds the API's data store from a parsed config, as the dashboard does. */
+function storeFrom(config: CategoryConfig): DataStore {
+  return { config, ...new YamlParser().toEntities(config) };
+}
 
 describe("Hono API Server", () => {
   // Test data
-  const testObjects = [
-    createCategoryObject("obj-1", "Object 1", "test-domain"),
-    createCategoryObject("obj-2", "Object 2", "test-domain"),
-  ];
-  const testMorphisms = [
-    createMorphism("m-1", "f", "obj-1", "obj-2"),
-    createMorphism("id-1", "id_obj-1", "obj-1", "obj-1"),
-  ];
-  const testCategory = createCategory(
-    "cat-1",
-    "Test Category",
-    testObjects,
-    testMorphisms
-  );
-  const testFunctor = createFunctor(
-    "F",
-    "Functor F",
-    "cat-1",
-    "cat-1",
-    new Map([["obj-1", "obj-2"]]),
-    new Map([["m-1", "m-1"]])
-  );
-  const testNatTrans = createNaturalTransformation(
-    "eta",
-    "η",
-    "F",
-    "F",
-    new Map([["obj-1", "m-1"]])
-  );
-
-  const testData = {
-    categories: [testCategory],
-    functors: [testFunctor],
-    naturalTransformations: [testNatTrans],
+  const testConfig: CategoryConfig = {
+    categories: [
+      {
+        id: "cat-1",
+        name: "Test Category",
+        objects: [
+          { id: "obj-1", title: "Object 1", domain: "test-domain" },
+          { id: "obj-2", title: "Object 2", domain: "test-domain" },
+        ],
+        morphisms: [
+          { id: "m-1", name: "f", source: "obj-1", target: "obj-2", identity: false },
+          { id: "id-1", name: "id_obj-1", source: "obj-1", target: "obj-1", identity: true },
+        ],
+        compositions: [],
+      },
+    ],
+    functors: [
+      {
+        id: "F",
+        name: "Functor F",
+        sourceCategory: "cat-1",
+        targetCategory: "cat-1",
+        objectMapping: { "obj-1": "obj-2" },
+        morphismMapping: { "m-1": "m-1" },
+      },
+    ],
+    naturalTransformations: [
+      {
+        id: "eta",
+        name: "η",
+        sourceFunctor: "F",
+        targetFunctor: "F",
+        components: { "obj-1": "m-1" },
+      },
+    ],
   };
+
+  const testData = storeFrom(testConfig);
 
   const app = createApp(testData);
 
@@ -193,18 +200,58 @@ describe("Hono API Server", () => {
 
   // TEST-API-007: Validate endpoint
   describe("Validate API", () => {
-    it("POST /api/validate should validate all", async () => {
-      const res = await app.request("/api/validate", {
+    const savedPath = process.env.CATDOC_VERIFY_PATH;
+
+    afterEach(() => {
+      if (savedPath === undefined) {
+        delete process.env.CATDOC_VERIFY_PATH;
+      } else {
+        process.env.CATDOC_VERIFY_PATH = savedPath;
+      }
+    });
+
+    const postValidate = () =>
+      app.request("/api/validate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
       });
+
+    it("POST /api/validate は VerificationReport を 200 で返す", async () => {
+      const res = await postValidate();
       expect(res.status).toBe(200);
 
       const data = await res.json();
-      expect(data.isValid).toBeDefined();
-      expect(data.errors).toBeDefined();
-      expect(data.warnings).toBeDefined();
+      expect(Object.keys(data).sort()).toEqual([
+        "categories",
+        "functors",
+        "naturalTransformations",
+        "valid",
+      ]);
+      expect(data.valid).toBe(false);
+      // obj-2 has no identity; the verifier's message is passed through unchanged.
+      expect(data.categories).toEqual([
+        {
+          errors: ["Object 'obj-2' lacks an identity morphism (id: obj-2 → obj-2)"],
+          id: "cat-1",
+          name: "Test Category",
+          valid: false,
+          warnings: [],
+        },
+      ]);
+      expect(data.functors.map((f: { id: string }) => f.id)).toEqual(["F"]);
+      expect(data.naturalTransformations.map((n: { id: string }) => n.id)).toEqual(["eta"]);
+    });
+
+    it("検証が失敗したら 500 で {error}", async () => {
+      process.env.CATDOC_VERIFY_PATH = crashVerifier;
+
+      const res = await postValidate();
+      expect(res.status).toBe(500);
+
+      const data = await res.json();
+      expect(Object.keys(data)).toEqual(["error"]);
+      expect(data.error).toContain("catdoc-verify exited with code");
     });
   });
 

@@ -134,6 +134,58 @@ categories:
     });
   });
 
+  describe("identity と compositions", () => {
+    const base = (morphExtra: string, catExtra: string) => `
+categories:
+  - id: cat-1
+    name: C
+    objects:
+      - id: a
+        title: A
+        domain: d
+    morphisms:
+      - id: id_a
+        name: id_a
+        source: a
+        target: a
+${morphExtra}
+${catExtra}
+`;
+
+    it("identity と compositions を読む", () => {
+      const config = parser.parseContent(
+        base(
+          "        identity: true",
+          `    compositions:
+      - first: id_a
+        then: id_a
+        result: id_a`
+        )
+      );
+      expect(config.categories[0].morphisms[0].identity).toBe(true);
+      expect(config.categories[0].compositions).toEqual([
+        { first: "id_a", then: "id_a", result: "id_a" },
+      ]);
+    });
+
+    it("identity を書かなければ false、compositions は空", () => {
+      const config = parser.parseContent(base("", ""));
+      expect(config.categories[0].morphisms[0].identity).toBe(false);
+      expect(config.categories[0].compositions).toEqual([]);
+    });
+
+    it("identity: が空(null)なら書かないのと同じで false", () => {
+      const config = parser.parseContent(base("        identity:", ""));
+      expect(config.categories[0].morphisms[0].identity).toBe(false);
+    });
+
+    it("identity が真偽値でなければ読み込みで誤り", () => {
+      expect(() =>
+        parser.parseContent(base('        identity: "yes"', ""))
+      ).toThrow(/identity/);
+    });
+  });
+
   // TEST-YAML-002: Validation
   describe("validate", () => {
     it("should validate valid configuration", () => {

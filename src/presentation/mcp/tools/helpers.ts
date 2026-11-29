@@ -4,7 +4,7 @@
  * Common utilities for MCP tool implementations.
  */
 
-import { YamlParser } from "../../../infrastructure/parsers/YamlParser.js";
+import { YamlParser, type CategoryConfig } from "../../../infrastructure/parsers/YamlParser.js";
 import type { Category } from "../../../domain/entities/Category.js";
 import type { Functor } from "../../../domain/entities/Functor.js";
 import type { NaturalTransformation } from "../../../domain/entities/NaturalTransformation.js";
@@ -20,18 +20,24 @@ export type LoadedEntities = {
 };
 
 /**
- * Load entities from project's category.yaml
+ * Load the parsed configuration from project's category.yaml
  */
-export async function loadEntities(context: ToolContext): Promise<LoadedEntities> {
+export async function loadConfig(context: ToolContext): Promise<CategoryConfig> {
   const parser = new YamlParser();
   const configPath = `${context.projectPath}/.catdoc/category.yaml`;
 
   try {
-    const config = await parser.parse(configPath);
-    return parser.toEntities(config);
+    return await parser.parse(configPath);
   } catch (error) {
     throw new Error(`Failed to load CatDoc project: ${(error as Error).message}. Is this a CatDoc project? Run catdoc_init first.`);
   }
+}
+
+/**
+ * Load entities from project's category.yaml
+ */
+export async function loadEntities(context: ToolContext): Promise<LoadedEntities> {
+  return new YamlParser().toEntities(await loadConfig(context));
 }
 
 /**

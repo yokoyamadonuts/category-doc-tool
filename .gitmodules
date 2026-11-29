@@ -1,0 +1,3 @@
+[submodule "vendor/catdoc-verified"]
+	path = vendor/catdoc-verified
+	url = https://github.com/yokoyamadonuts/catdoc-verified.git

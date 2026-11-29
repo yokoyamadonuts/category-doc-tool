@@ -42,7 +42,17 @@ export type MorphismConfig = {
   name: string;
   source: string;
   target: string;
+  identity: boolean;
   metadata?: Record<string, unknown>;
+};
+
+/**
+ * Composition table entry in YAML: first then => result
+ */
+export type CompositionConfig = {
+  first: string;
+  then: string;
+  result: string;
 };
 
 /**
@@ -53,6 +63,7 @@ export type CategoryConfigItem = {
   name: string;
   objects: ObjectConfig[];
   morphisms: MorphismConfig[];
+  compositions: CompositionConfig[];
 };
 
 /**
@@ -122,7 +133,18 @@ const morphismSchema = z.object({
   name: z.string().min(1),
   source: z.string().min(1),
   target: z.string().min(1),
+  // An empty `identity:` is null in YAML; like catdoc-verify, treat it as not written.
+  identity: z
+    .boolean()
+    .nullish()
+    .transform((value) => value ?? false),
   metadata: z.record(z.string(), z.unknown()).optional(),
+});
+
+const compositionSchema = z.object({
+  first: z.string().min(1),
+  then: z.string().min(1),
+  result: z.string().min(1),
 });
 
 const categorySchema = z.object({
@@ -130,6 +152,7 @@ const categorySchema = z.object({
   name: z.string().min(1),
   objects: z.array(objectSchema).default([]),
   morphisms: z.array(morphismSchema).default([]),
+  compositions: z.array(compositionSchema).default([]),
 });
 
 const functorSchema = z.object({
@@ -183,6 +206,7 @@ export class YamlParser {
         ...cat,
         objects: (cat?.objects as unknown[]) ?? [],
         morphisms: (cat?.morphisms as unknown[]) ?? [],
+        compositions: (cat?.compositions as unknown[]) ?? [],
       })),
       functors: raw?.functors ?? [],
       naturalTransformations: raw?.naturalTransformations ?? [],
