@@ -206,9 +206,14 @@ async function expectTimeoutKills(fake: string): Promise<void> {
   const pidFile = join(dir, "pid");
   // exec keeps the pid, so the recorded pid is the one runVerifier spawned and must kill.
   const wrapper = join(dir, "hang-with-pid.sh");
-  writeFileSync(wrapper, `#!/bin/sh\necho "$$" > "${pidFile}"\nexec "${join(fakeDir, fake)}"\n`, {
-    mode: 0o755,
-  });
+  writeFileSync(
+    wrapper,
+    `#!/bin/sh\n[ "$1" = warm ] && exit 0\necho "$$" > "${pidFile}"\nexec "${join(fakeDir, fake)}"\n`,
+    { mode: 0o755 }
+  );
+  // macOS takes about 300 ms to check a new executable on its first run. Run it once
+  // beforehand, so that under load it still writes its pid before the 500 ms are up.
+  Bun.spawnSync([wrapper, "warm"]);
   try {
     const started = Date.now();
     const error = await rejection(runVerifier(small, { path: wrapper, timeoutMs: 500 }));
@@ -252,12 +257,70 @@ describe("runVerifier (偽の実行ファイル)", () => {
     5000
   );
 
+  it("CATDOC_VERIFY_TIMEOUT_MS が正の数でなければ既定の時間で待つ(0 や負の数ですぐ止めない)", async () => {
+    const previous = process.env.CATDOC_VERIFY_TIMEOUT_MS;
+    try {
+      for (const value of ["0", "-5", "abc", "", "  "]) {
+        process.env.CATDOC_VERIFY_TIMEOUT_MS = value;
+
+        // The real verifier answers in milliseconds; a timeout of 0 ms or less would fire first.
+        expect(await runVerifier(small)).toEqual(caseExpected("ok-small") as any);
+      }
+    } finally {
+      if (previous === undefined) delete process.env.CATDOC_VERIFY_TIMEOUT_MS;
+      else process.env.CATDOC_VERIFY_TIMEOUT_MS = previous;
+    }
+  });
+
   it("終了コードが 0 でなければ VerifierError", async () => {
     const error = await rejection(runVerifier(small, { path: join(fakeDir, "crash.sh") }));
 
     expect(error).toBeInstanceOf(VerifierError);
-    expect(error.message).toContain("exited with code 3");
-    expect(error.message).toContain("fake catdoc-verify crashed");
+    // stderr is trimmed: no newline at the end of the message.
+    expect(error.message).toBe("catdoc-verify exited with code 3: fake catdoc-verify crashed");
+  });
+
+  it("シグナルで止まったらそのシグナルの名前、stderr が空なら理由は足さない", async () => {
+    const error = await rejection(runVerifier(small, { path: join(fakeDir, "killed.sh") }));
+
+    expect(error).toBeInstanceOf(VerifierError);
+    expect(error.message).toBe("catdoc-verify was killed by SIGKILL");
+  });
+
+  it("標準出力が JSON でなければ JSON.parse の理由つきの VerifierError", async () => {
+    let reason = "";
+    try {
+      JSON.parse("catdoc-verify 0.0.0\n");
+    } catch (error) {
+      reason = (error as Error).message;
+    }
+
+    const error = await rejection(runVerifier(small, { path: join(fakeDir, "not-json.sh") }));
+
+    expect(error).toBeInstanceOf(VerifierError);
+    expect(error.message).toBe(`catdoc-verify printed output that is not JSON: ${reason}`);
+  });
+
+  it("JSON でもオブジェクトでなければ(配列、null、数、文字列)VerifierError", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "catdoc-json-"));
+    try {
+      for (const [name, stdout] of [
+        ["array", "[]"],
+        ["null", "null"],
+        ["number", "42"],
+        ["string", '"report"'],
+      ]) {
+        const fake = join(dir, `${name}.sh`);
+        writeFileSync(fake, `#!/bin/sh\ncat > /dev/null\nprintf '%s' '${stdout}'\n`, { mode: 0o755 });
+
+        const error = await rejection(runVerifier(small, { path: fake }));
+
+        expect(error).toBeInstanceOf(VerifierError);
+        expect(error.message).toBe("catdoc-verify printed JSON that is neither a report nor an error");
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('{"error":...} なら理由つきの VerifierError', async () => {
@@ -278,6 +341,7 @@ describe("runVerifier (偽の実行ファイル)", () => {
     const error = await rejection(runVerifier(small, { path: join(fakeDir, "does-not-exist") }));
 
     expect(error).toBeInstanceOf(VerifierError);
+    expect(error.name).toBe("VerifierError");
     expect(error.message).toContain("does-not-exist");
     // On musl Linux an existing glibc executable also fails to start with ENOENT.
     expect(error.message).toContain("glibc");
@@ -291,4 +355,32 @@ describe("runVerifier (偽の実行ファイル)", () => {
 
     expect(error).toBeInstanceOf(VerifierError);
   });
+});
+
+describe("runVerifier の後始末", () => {
+  it(
+    "返ったあとにタイマーを残さない(呼んだプロセスがタイムアウトを待たずに終わる)",
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "catdoc-timer-"));
+      const script = join(dir, "run.ts");
+      const module = join(repoRoot, "src", "infrastructure", "verifier", "catdocVerify.ts");
+      // A pending 20 s timer would keep this process alive for 20 s after the report.
+      writeFileSync(
+        script,
+        `import { runVerifier } from ${JSON.stringify(module)};\n` +
+          `await runVerifier(${JSON.stringify(small)}, { timeoutMs: 20000 });\n`
+      );
+      try {
+        const proc = Bun.spawn(["bun", script], { env: process.env, stdout: "pipe", stderr: "pipe" });
+        const outcome = await Promise.race([proc.exited, Bun.sleep(5000).then(() => "still running")]);
+        if (outcome === "still running") proc.kill("SIGKILL");
+        await proc.exited;
+
+        expect(outcome).toBe(0);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    10000
+  );
 });

@@ -24,7 +24,8 @@ import { createCategoryObject } from "../../src/domain/entities/Object";
 import { createMorphism } from "../../src/domain/entities/Morphism";
 
 describe("CLI Integration Tests", () => {
-  const testDir = join(import.meta.dir, ".test-project");
+  // A directory of its own, not under tests/: concurrent runs (Stryker's workers share one sandbox) must not collide.
+  const testDir = mkdtempSync(join(tmpdir(), "catdoc-cli-it-"));
 
   beforeEach(() => {
     // Create fresh test directory

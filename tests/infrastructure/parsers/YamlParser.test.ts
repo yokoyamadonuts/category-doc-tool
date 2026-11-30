@@ -117,6 +117,16 @@ categories: []
       expect(config.naturalTransformations).toHaveLength(0);
     });
 
+    it("空の category.yaml(YAML では null)はどれも空", () => {
+      for (const yaml of ["", "# nothing yet\n"]) {
+        expect(parser.parseContent(yaml)).toEqual({
+          categories: [],
+          functors: [],
+          naturalTransformations: [],
+        });
+      }
+    });
+
     it("should handle missing optional sections", () => {
       const yaml = `
 categories:

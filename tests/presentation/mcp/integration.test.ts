@@ -6,7 +6,8 @@
  * tool functions with test fixtures.
  */
 import { describe, expect, it, beforeEach, afterEach } from "bun:test";
-import { mkdirSync, rmSync, existsSync, writeFileSync } from "fs";
+import { mkdirSync, mkdtempSync, rmSync, existsSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
 import { join } from "path";
 import { initProject } from "../../../src/application/cli/init";
 import { createCategoryObject } from "../../../src/domain/entities/Object";
@@ -46,7 +47,8 @@ async function callTool(
 }
 
 describe("MCP Server Integration Tests", () => {
-  const testDir = join(import.meta.dir, ".mcp-test-project");
+  // A directory of its own, not under tests/: concurrent runs (Stryker's workers share one sandbox) must not collide.
+  const testDir = mkdtempSync(join(tmpdir(), "catdoc-mcp-it-"));
 
   beforeEach(() => {
     // Create fresh test directory
@@ -404,6 +406,68 @@ naturalTransformations:
 
       expect(result.isError).toBeFalsy();
       expect(result.data).toEqual(etaEntry);
+    });
+
+    it("検証の道具の説明は、何を返し何を確かめるかと引数の意味を書く", async () => {
+      const server = createMcpServer({ projectPath: testDir });
+      const client = new Client({ name: "catdoc-test", version: "0.0.0" });
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+      let tools: Awaited<ReturnType<Client["listTools"]>>["tools"];
+      try {
+        tools = (await client.listTools()).tools;
+      } finally {
+        await client.close();
+        await server.close();
+      }
+      const tool = (name: string) => tools.find((t) => t.name === name)!;
+      const argument = (name: string, arg: string) =>
+        (tool(name).inputSchema.properties as Record<string, { description?: string }>)[arg].description;
+
+      // One phrase from each part of every description.
+      const expected: [string, string[], string, string][] = [
+        [
+          "catdoc_validate",
+          [
+            "Run catdoc-verify on the project and return its VerificationReport",
+            "natural transformation",
+            "With categoryId",
+            "category's VerificationEntry",
+          ],
+          "categoryId",
+          "Validate only a specific category",
+        ],
+        [
+          "catdoc_validate_category",
+          [
+            "VerificationEntry of one category",
+            "identity morphisms",
+            "composition table, associativity and the unit law",
+          ],
+          "categoryId",
+          "The ID of the category to validate",
+        ],
+        [
+          "catdoc_validate_functor",
+          [
+            "VerificationEntry of one functor",
+            "source and target categories",
+            "identities and composition are preserved",
+          ],
+          "functorId",
+          "The ID of the functor to validate",
+        ],
+        [
+          "catdoc_validate_natural_transformation",
+          ["VerificationEntry of one natural transformation", "the functors exist", "and naturality"],
+          "id",
+          "The ID of the natural transformation to validate",
+        ],
+      ];
+      for (const [name, phrases, arg, argDescription] of expected) {
+        for (const phrase of phrases) expect(tool(name).description).toContain(phrase);
+        expect(argument(name, arg)).toBe(argDescription);
+      }
     });
 
     it("見つからない ID は今と同じ誤り", async () => {
