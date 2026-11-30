@@ -456,9 +456,16 @@ bun run typecheck
 # 検証器のビルド(vendor/catdoc-verified)
 bun run build:verifier
 
+# ミューテーションテスト(Stryker、先に build:verifier が要る)
+bun run test:mutation
+
 # ビルド
 bun run build
 ```
+
+ミューテーションテストの設定は `stryker.config.mjs` にあり、結果は `reports/mutation/mutation.html` に出ます。
+1回にかかる時間は、8 コアの Mac で約 7 分半(253 個の変異)でした。
+pull request ごとに走らせるには長いため、CI(`.github/workflows/mutation.yml`)では週に1回(月曜 3:00 JST)と、Actions の画面から手で走らせるときだけ動きます。
 
 ### リリース(npm への公開)
 
