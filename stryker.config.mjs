@@ -38,12 +38,14 @@ export default {
   mutate: [
     "src/infrastructure/verifier/**/*.ts",
     "src/application/cli/validate.ts",
-    // The POST /api/validate route only.
-    "src/application/api/server.ts:320-326",
+    // Line ranges (each starts at a "Mutation-test target" comment in the source file;
+    // update them here when that code moves):
+    // server.ts: the POST /api/validate route only.
+    "src/application/api/server.ts:320-327",
     "src/presentation/mcp/tools/validate.ts",
-    // The morphism (identity), composition and category schemas, and parseContent.
-    "src/infrastructure/parsers/YamlParser.ts:131-156",
-    "src/infrastructure/parsers/YamlParser.ts:200-219",
+    // YamlParser.ts: the morphism, composition and category schemas, then parseContent.
+    "src/infrastructure/parsers/YamlParser.ts:131-157",
+    "src/infrastructure/parsers/YamlParser.ts:198-221",
   ],
   testRunner: "command",
   commandRunner: {

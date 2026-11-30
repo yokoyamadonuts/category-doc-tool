@@ -1,6 +1,6 @@
 name: mutation
 
-# A full run (stryker.config.mjs, 253 mutants) took about 7.5 minutes on an 8-core Mac,
+# A full run (stryker.config.mjs, 253 mutants) took about 7 minutes on an 8-core Mac,
 # and a 4-core runner is slower, so it runs weekly and by hand rather than on every pull request.
 on:
   schedule:

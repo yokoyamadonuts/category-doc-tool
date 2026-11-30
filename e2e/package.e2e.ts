@@ -111,6 +111,15 @@ beforeAll(async () => {
   catdoc = join(installDir, "node_modules", ".bin", "catdoc");
   catdocMcp = join(installDir, "node_modules", ".bin", "catdoc-mcp");
 
+  const nativeName = `catdoc-verify-${process.platform}-${process.arch}`;
+  if (!existsSync(join(packageDir, "native", nativeName))) {
+    throw new Error(
+      `The installed package has no native/${nativeName}. Put it in the repository first: ` +
+        `copy vendor/catdoc-verified/build/bin/catdoc-verify to <dir>/${nativeName} ` +
+        `and run \`bun scripts/pack-native.ts <dir> --allow-partial\` (see README, "テストの種類").`
+    );
+  }
+
   initializedProject = join(workDir, "initialized");
   mkdirSync(initializedProject);
   await runOk([catdoc, "init"], initializedProject);

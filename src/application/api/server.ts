@@ -317,6 +317,7 @@ export function createApp(data: DataStore): Hono {
   // Validate
   // ==========================================================================
 
+  // Mutation-test target (range in stryker.config.mjs): update it there when moving this route.
   app.post("/api/validate", async (c) => {
     try {
       return c.json(await validateProject(data.config));
