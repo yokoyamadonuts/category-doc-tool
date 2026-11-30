@@ -128,6 +128,7 @@ const objectSchema = z.object({
   content: z.string().optional(),
 });
 
+// Mutation-test target (range in stryker.config.mjs): update it there when moving the schemas below.
 const morphismSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -194,6 +195,7 @@ export class YamlParser {
     return this.parseContent(content);
   }
 
+  // Mutation-test target (range in stryker.config.mjs): update it there when moving parseContent.
   /**
    * Parse YAML content string
    */

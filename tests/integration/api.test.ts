@@ -4,7 +4,7 @@
  *
  * Tests the complete API workflow with real data through the Hono server.
  */
-import { describe, expect, it, beforeAll, afterEach } from "bun:test";
+import { describe, expect, it, beforeAll, afterEach, spyOn } from "bun:test";
 import { join } from "path";
 import { createApp, type DataStore } from "../../src/application/api/server";
 import { YamlParser, type CategoryConfig } from "../../src/infrastructure/parsers/YamlParser";
@@ -502,9 +502,17 @@ describe("API Integration Tests", () => {
         headers: { "Content-Type": "application/json" },
         body: "not valid json",
       });
-      const res = await app.fetch(req);
-      // Hono returns 500 for JSON parse errors by default
-      expect([400, 500]).toContain(res.status);
+      // Hono's default error handler logs the parse error; capture and check it.
+      const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const res = await app.fetch(req);
+        // Hono returns 500 for JSON parse errors by default
+        expect([400, 500]).toContain(res.status);
+        expect(errorSpy).toHaveBeenCalledTimes(1);
+        expect(errorSpy.mock.calls[0]?.[0]).toBeInstanceOf(SyntaxError);
+      } finally {
+        errorSpy.mockRestore();
+      }
     });
   });
 

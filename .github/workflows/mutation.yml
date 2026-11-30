@@ -1,0 +1,46 @@
+name: mutation
+
+# A full run (stryker.config.mjs, 253 mutants) took about 7 minutes on an 8-core Mac,
+# and a 4-core runner is slower, so it runs weekly and by hand rather than on every pull request.
+on:
+  schedule:
+    - cron: "0 18 * * 0" # Monday 03:00 JST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stryker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.3
+      # Stryker itself runs on Node.js (22 or later); the tests it runs use bun.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install elan
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build catdoc-verify
+        run: bun run build:verifier
+      - run: bun install --frozen-lockfile
+      # Fails when the score is below thresholds.break.
+      - run: bun run test:mutation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-report
+          path: reports/mutation/
+          if-no-files-found: warn

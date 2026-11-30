@@ -447,11 +447,8 @@ src/
 # 開発モードで実行
 bun run dev
 
-# テストを実行
-bun test
-
-# 型チェック
-bun run typecheck
+# lint、型チェック、テスト(CI が走らせるのと同じ)
+bun run ci
 
 # 検証器のビルド(vendor/catdoc-verified)
 bun run build:verifier
@@ -459,6 +456,30 @@ bun run build:verifier
 # ビルド
 bun run build
 ```
+
+### テストの種類
+
+| 種類 | 何を確かめるか | コマンド | CI |
+| --- | --- | --- | --- |
+| 単体・結合 | 各部品と、CLI・REST API・MCP を通した検証の結果 | `bun test` | 毎回(`bun run ci` に入っている) |
+| PBT | 乱数で作った入力に対して、いつも成り立つはずの性質(下記) | `bun run test:pbt` | 毎回(`bun test` に入っている) |
+| ミューテーション | コードをわざと壊しても、テストが落ちるか | `bun run test:mutation` | 週に1回と手動 |
+| E2E | `npm pack` で作ったパッケージを入れ、`catdoc` と `catdoc-mcp` が動くか | `bun run test:e2e` | `package` job(Linux x64) |
+
+`catdoc-verify` を呼ぶテストが多いため、先に `bun run build:verifier` が要ります。
+`bun run ci` に入るのは lint、型チェック、`bun test` までで、E2E(ファイル名に `.test` が付かない)とミューテーションは入りません。
+
+- **PBT**(fast-check): YAML から検証器への入力への変換、`catdoc-verify` が返す報告の形、`formatReport`、検証器の探索(`locate`)の4つの性質を確かめます。乱数の種は環境変数 `FC_SEED` で決められ、なければ既定値 20261130 です。失敗すると種と経路が表示され、`FC_SEED=<種> bun run test:pbt` で再現できます。
+- **ミューテーション**(Stryker): 検証の経路(`src/infrastructure/verifier/`、`validate` のCLI・API・MCP、`YamlParser.ts` のスキーマ(射・合成・カテゴリ)と `parseContent`)の変異を作り、テストが落ちるかを見ます。設定は `stryker.config.mjs` で、Node.js 22 以上が要ります。結果は `reports/mutation/mutation.html` に出ます。直近(2026-11-30)の点数は 96.05%(253 個の変異)で、94% を下回ると失敗します(`thresholds.break`)。1回に8コアの Mac で約 7 分かかるため、CI(`.github/workflows/mutation.yml`)では月曜 3:00 JST と、Actions の画面から手で走らせるときだけ動きます。
+- **E2E**(`e2e/package.e2e.ts`): 作った `.tgz`(`CATDOC_E2E_TARBALL`、なければその場で `npm pack`)を一時ディレクトリに `bun add` し、入れた `catdoc` と `catdoc-mcp` を子プロセスとして動かします。リポジトリの `src/` は呼びません。依存を npm から取るため、ネットワークが要ります。
+  手元で走らせる前に、`native/catdoc-verify-<platform>-<arch>`(このマシンの `process.platform`-`process.arch`)が要ります。`native/` は git に入っておらず、`bun run build:verifier` では埋まりません。ないと、パッケージに検証器が入らず、ほとんどのテストが落ちます(E2E は初めにそう知らせて止まります)。次で用意します(Apple Silicon の Mac の例。Linux x64 なら `darwin-arm64` を `linux-x64` に)。
+
+  ```sh
+  bun run build:verifier
+  mkdir -p /tmp/catdoc-bin
+  cp vendor/catdoc-verified/build/bin/catdoc-verify /tmp/catdoc-bin/catdoc-verify-darwin-arm64
+  bun scripts/pack-native.ts /tmp/catdoc-bin --allow-partial
+  ```
 
 ### リリース(npm への公開)
 

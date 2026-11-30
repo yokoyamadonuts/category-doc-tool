@@ -5,7 +5,7 @@
  * Note: These tests use mocking to avoid requiring a real Neo4j instance.
  * Integration tests with a real database should be in a separate test file.
  */
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import {
   Neo4jConnection,
   type Neo4jConnectionConfig,
@@ -70,16 +70,27 @@ describe("Neo4jConnection", () => {
   describe("close", () => {
     it("should not throw when closing unconnected instance", async () => {
       const connection = new Neo4jConnection(testConfig);
+      const logSpy = spyOn(console, "log").mockImplementation(() => {});
 
-      await expect(connection.close()).resolves.toBeUndefined();
+      try {
+        await expect(connection.close()).resolves.toBeUndefined();
+      } finally {
+        logSpy.mockRestore();
+      }
     });
 
     it("should set connected status to false after close", async () => {
       const connection = new Neo4jConnection(testConfig);
+      const logSpy = spyOn(console, "log").mockImplementation(() => {});
 
-      await connection.close();
+      try {
+        await connection.close();
 
-      expect(connection.isConnected()).toBe(false);
+        expect(connection.isConnected()).toBe(false);
+        expect(logSpy).toHaveBeenCalledWith("Neo4j connection closed");
+      } finally {
+        logSpy.mockRestore();
+      }
     });
   });
 

@@ -33,7 +33,7 @@ jobs:
       matrix:
         include:
           - platform: darwin-arm64
-            runner: macos-14
+            runner: macos-latest
             container: ""
           # Built in Debian bookworm (glibc 2.36), like upstream, so that the
           # executable also runs on older glibc than the runner's.
@@ -116,6 +116,14 @@ jobs:
             }
             console.log(pack.filename + " lists " + pack.files.length + " files, both executables included with mode 755");
           '
+      # The E2E file itself imports the MCP SDK (the client side).
+      - run: bun install --frozen-lockfile
+      # Installs this .tgz with `bun add` into a temporary directory and runs the
+      # installed catdoc and catdoc-mcp, with the linux-x64 catdoc-verify of native/.
+      - name: E2E against the package
+        run: |
+          CATDOC_E2E_TARBALL="$(bun -e 'console.log("pack/" + JSON.parse(await Bun.file("pack.json").text())[0].filename)')" \
+            bun run test:e2e
       - uses: actions/upload-artifact@v4
         with:
           name: npm-package

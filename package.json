@@ -45,18 +45,23 @@
     "test:coverage": "bun test --coverage",
     "test:unit": "bun test tests/domain tests/infrastructure",
     "test:integration": "bun test tests/integration",
-    "lint": "eslint src/ tests/",
-    "lint:fix": "eslint src/ tests/ --fix",
+    "test:pbt": "bun test .property.test",
+    "test:e2e": "bun test ./e2e/package.e2e.ts",
+    "lint": "eslint src/ tests/ e2e/",
+    "lint:fix": "eslint src/ tests/ e2e/ --fix",
     "typecheck": "tsc --noEmit",
     "check": "bun run typecheck && bun run lint && bun run test",
     "ci": "bun run lint && bun run typecheck && bun run test",
     "build:verifier": "cd vendor/catdoc-verified && scripts/build-exe.sh",
-    "prepublishOnly": "bun scripts/pack-native.ts --check"
+    "prepublishOnly": "bun scripts/pack-native.ts --check",
+    "test:mutation": "stryker run"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
+    "@stryker-mutator/core": "10.1.1",
     "@types/bun": "latest",
     "eslint": "^9.39.1",
+    "fast-check": "^4.11.0",
     "typescript-eslint": "^8.48.0"
   },
   "peerDependencies": {
