@@ -15,6 +15,7 @@ import { findDomainPath, type TransformationPath } from "../../../src/domain/ser
 import { type CategoryConfig, YamlParser } from "../../../src/infrastructure/parsers/YamlParser";
 import { assertProperty, seed } from "../../support/arbitraries";
 import { type DomainPathCase, domainPathCase } from "../../support/graphArbitraries";
+import { expectedFunctorResults, homeOf } from "../../support/pathOracles";
 
 // =============================================================================
 // Helpers and the oracle
@@ -30,49 +31,6 @@ function run({ config, sourceObject, targetCategory }: DomainPathCase) {
     naturalTransformations,
     paths: findDomainPath(sourceObject, targetCategory, categories, functors, naturalTransformations),
   };
-}
-
-/** The first category that holds the object, as D1 says. */
-const homeOf = (config: CategoryConfig, object: string): string | undefined =>
-  config.categories.find((category) => category.objects.some((o) => o.id === object))?.id;
-
-/**
- * Fewest functor steps to each object of the target category, by the rules D2 and D3:
- * a state is (category, object); a functor moves along objectMapping whatever the
- * image is; a state of the target category reached after at least one step is not
- * left; no state at depth 10 is left. The start state counts at depth 0.
- * Returns object -> steps.
- */
-function expectedFunctorResults(
-  config: CategoryConfig,
-  source: string,
-  targetCategory: string
-): Map<string, number> {
-  const start = homeOf(config, source);
-  const results = new Map<string, number>();
-  if (start === undefined) return results;
-  const key = (category: string, object: string) => JSON.stringify([category, object]);
-  const depth = new Map<string, number>([[key(start, source), 0]]);
-  if (start === targetCategory) results.set(source, 0);
-  let frontier = [{ category: start, object: source }];
-  for (let steps = 0; steps < 10 && frontier.length > 0; steps++) {
-    const next: typeof frontier = [];
-    for (const { category, object } of frontier) {
-      if (category === targetCategory && steps > 0) continue;
-      for (const functor of config.functors) {
-        if (functor.sourceCategory !== category) continue;
-        if (!Object.hasOwn(functor.objectMapping, object)) continue;
-        const image = functor.objectMapping[object];
-        const state = key(functor.targetCategory, image);
-        if (depth.has(state)) continue;
-        depth.set(state, steps + 1);
-        next.push({ category: functor.targetCategory, object: image });
-        if (functor.targetCategory === targetCategory) results.set(image, steps + 1);
-      }
-    }
-    frontier = next;
-  }
-  return results;
 }
 
 /** Applies the objectMapping of each functor in turn; undefined when one has no image. */

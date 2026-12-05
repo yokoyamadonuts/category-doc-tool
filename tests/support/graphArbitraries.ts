@@ -231,3 +231,70 @@ export function domainPathCase(): fc.Arbitrary<DomainPathCase> {
       });
     });
 }
+
+// =============================================================================
+// A project of several categories with morphisms, and a trace request
+// =============================================================================
+
+/** A project (plain config data) with the source, target and options a trace call is given. */
+export type TracePathCase = {
+  config: CategoryConfig;
+  source: string;
+  target: string;
+  /** Either {} (the defaults), or findAll and/or maxDepth. */
+  options: { findAll?: boolean; maxDepth?: number };
+};
+
+/**
+ * 1 to 3 categories ("C0", "C1", ...), each a `graph` of up to 5 objects and 12 morphisms
+ * (cycles, self-loops, unreachable objects, parallel and dangling morphisms), with no
+ * functors. Object ids are random, so two categories seldom share one.
+ * The source is mostly an object of the project, sometimes an unknown id. The target is
+ * about 1/8 the source itself (more by chance), 1/2 an object of the source's own category (the one the CLI
+ * picks: the first that holds the source), the rest an object of the project or an unknown
+ * id. Options are the defaults, findAll false, findAll true, or findAll with a maxDepth of -1 to 6 or 10.
+ */
+export function tracePathCase(): fc.Arbitrary<TracePathCase> {
+  return fc
+    .array(graph({ maxObjects: 5, maxMorphisms: 12 }), { minLength: 1, maxLength: 3 })
+    .chain((graphs) => {
+      const config: CategoryConfig = {
+        categories: graphs.map((category, index) => ({
+          id: `C${index}`,
+          name: `C${index}`,
+          objects: category.objects.map((object) => ({ id: object.id, title: object.title, domain: "pbt" })),
+          morphisms: category.morphisms.map((m) => ({
+            id: m.id,
+            name: m.name,
+            source: m.source,
+            target: m.target,
+            identity: false,
+          })),
+          compositions: [],
+        })),
+        functors: [],
+        naturalTransformations: [],
+      };
+      const all = config.categories.flatMap((c) => c.objects.map((o) => o.id));
+      return endpoint(all).chain((source) => {
+        const home = config.categories.find((c) => c.objects.some((o) => o.id === source));
+        const homeIds = home ? home.objects.map((o) => o.id) : all;
+        return fc
+          .record({
+            target: fc.oneof(
+              { weight: 1, arbitrary: fc.constant(source) },
+              { weight: 4, arbitrary: endpoint(homeIds) },
+              { weight: 3, arbitrary: endpoint(all) }
+            ),
+            options: fc.oneof(
+              { weight: 2, arbitrary: fc.constant({}) },
+              { weight: 2, arbitrary: fc.constant({ findAll: false }) },
+              { weight: 2, arbitrary: fc.constant({ findAll: true }) },
+              { weight: 3, arbitrary: fc.record({ findAll: fc.constant(true), maxDepth: fc.integer({ min: -1, max: 6 }) }) },
+              { weight: 1, arbitrary: fc.record({ findAll: fc.constant(true), maxDepth: fc.constant(10) }) }
+            ),
+          })
+          .map(({ target, options }) => ({ config, source, target, options }));
+      });
+    });
+}

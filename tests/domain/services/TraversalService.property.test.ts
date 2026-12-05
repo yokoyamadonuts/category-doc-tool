@@ -2,8 +2,8 @@
  * Properties of findPath and findAllPaths on generated graphs.
  * Verifies: REQ-SEARCH-001
  *
- * The oracles below (a breadth-first search for distances, a depth-first
- * listing of simple paths) are written here and never call TraversalService.
+ * The oracles (tests/support/pathOracles.ts: a breadth-first search for distances, a
+ * depth-first listing of simple paths) are test code and never call TraversalService.
  * Edges are the morphisms with source !== target and both ends among the objects.
  */
 import { describe, expect, it } from "bun:test";
@@ -11,98 +11,11 @@ import fc from "fast-check";
 import type { Category } from "../../../src/domain/entities/Category";
 import { createCategoryObject } from "../../../src/domain/entities/Object";
 import { createCategory } from "../../../src/domain/entities/Category";
-import { createMorphism, type Morphism } from "../../../src/domain/entities/Morphism";
+import { createMorphism } from "../../../src/domain/entities/Morphism";
 import { findAllPaths, findPath } from "../../../src/domain/services/TraversalService";
 import { assertProperty, seed } from "../../support/arbitraries";
 import { type GraphWithPair, graph, graphWithPair } from "../../support/graphArbitraries";
-
-// =============================================================================
-// Oracles
-// =============================================================================
-
-const objectIdsOf = (category: Category): Set<string> => new Set(category.objects.map((object) => object.id));
-
-function edgesOf(category: Category): Morphism[] {
-  const ids = objectIdsOf(category);
-  return category.morphisms.filter((m) => m.source !== m.target && ids.has(m.source) && ids.has(m.target));
-}
-
-function outgoingOf(category: Category): Map<string, Morphism[]> {
-  const outgoing = new Map<string, Morphism[]>();
-  for (const id of objectIdsOf(category)) outgoing.set(id, []);
-  for (const edge of edgesOf(category)) outgoing.get(edge.source)?.push(edge);
-  return outgoing;
-}
-
-/** Fewest edges from source to every object it reaches (source itself: 0). */
-function distancesFrom(category: Category, source: string): Map<string, number> {
-  const outgoing = outgoingOf(category);
-  const distance = new Map<string, number>();
-  if (!outgoing.has(source)) return distance;
-  distance.set(source, 0);
-  const queue = [source];
-  for (let head = 0; head < queue.length; head++) {
-    const current = queue[head];
-    for (const edge of outgoing.get(current) ?? []) {
-      if (!distance.has(edge.target)) {
-        distance.set(edge.target, distance.get(current)! + 1);
-        queue.push(edge.target);
-      }
-    }
-  }
-  return distance;
-}
-
-/** Shortest distance, or undefined when there is no path (or P1/P2 applies). */
-function shortestDistance(category: Category, source: string, target: string): number | undefined {
-  if (source === target || !objectIdsOf(category).has(target)) return undefined;
-  return distancesFrom(category, source).get(target);
-}
-
-/** Every simple path from source to target of at most maxDepth edges, as lists of morphism ids. */
-function simplePaths(category: Category, source: string, target: string, maxDepth: number): string[][] {
-  const ids = objectIdsOf(category);
-  if (source === target || !ids.has(source) || !ids.has(target)) return [];
-  const outgoing = outgoingOf(category);
-  const found: string[][] = [];
-  const walk = (current: string, path: string[], seen: Set<string>) => {
-    if (current === target) {
-      found.push([...path]);
-      return;
-    }
-    if (path.length >= maxDepth) return;
-    for (const edge of outgoing.get(current) ?? []) {
-      if (seen.has(edge.target)) continue;
-      seen.add(edge.target);
-      path.push(edge.id);
-      walk(edge.target, path, seen);
-      path.pop();
-      seen.delete(edge.target);
-    }
-  };
-  walk(source, [], new Set([source]));
-  return found;
-}
-
-const key = (ids: readonly string[]): string => JSON.stringify(ids);
-const idsOf = (path: readonly Morphism[]): string[] => path.map((m) => m.id);
-
-// =============================================================================
-// Checks shared by both functions
-// =============================================================================
-
-/** The path is made of edges of the category, chains from source to target, and visits no object twice. */
-function isSimplePath(path: readonly Morphism[], category: Category, source: string, target: string): boolean {
-  if (path.length === 0) return false;
-  const edges = new Set<Morphism>(edgesOf(category));
-  if (!path.every((m) => category.morphisms.includes(m) && edges.has(m))) return false;
-  if (path[0].source !== source || path[path.length - 1].target !== target) return false;
-  for (let i = 1; i < path.length; i++) {
-    if (path[i - 1].target !== path[i].source) return false;
-  }
-  const visited = [source, ...path.map((m) => m.target)];
-  return new Set(visited).size === visited.length;
-}
+import { distancesFrom, edgesOf, idsOf, isSimplePath, key, objectIdsOf, shortestDistance, simplePaths } from "../../support/pathOracles";
 
 // =============================================================================
 // Generator distribution
