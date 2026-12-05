@@ -130,6 +130,30 @@ describe("TraversalService", () => {
   });
 
   // TEST-TRAV-002: findAllPaths tests
+  describe("a target that is no object", () => {
+    // a → ghost, where "ghost" is not an object of the category.
+    const createDanglingCategory = () =>
+      createCategory(
+        "dangling",
+        "Dangling",
+        [createCategoryObject("a", "a", "test"), createCategoryObject("b", "b", "test")],
+        [createMorphism("m", "m", "a", "ghost"), createMorphism("n", "n", "a", "b")]
+      );
+
+    it("findPath finds no path to it, though a morphism reaches it", () => {
+      expect(findPath("a", "ghost", createDanglingCategory())).toEqual([]);
+    });
+
+    it("findAllPaths finds no path to it, though a morphism reaches it", () => {
+      expect(findAllPaths("a", "ghost", createDanglingCategory())).toEqual([]);
+    });
+
+    it("an unknown source finds no path to an object", () => {
+      expect(findPath("ghost", "b", createDanglingCategory())).toEqual([]);
+      expect(findAllPaths("ghost", "b", createDanglingCategory())).toEqual([]);
+    });
+  });
+
   describe("findAllPaths", () => {
     it("should find all paths from source to target", () => {
       // Verifies: REQ-SEARCH-001
