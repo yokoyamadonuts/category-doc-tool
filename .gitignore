@@ -34,7 +34,7 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 .DS_Store
 
 # native verifier binaries
-native/
+/native/
 
 # mutation testing (Stryker)
 .stryker-tmp/
