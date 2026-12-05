@@ -25,7 +25,7 @@ function generator(seed: number): () => number {
 /** 60 claims (12 premises, 8 suppositions, 36 intermediates, 4 conclusions), 80 supports. */
 function largeArgument(seed: number): unknown {
   const random = generator(seed);
-  const paper = { kind: "paper", location: "§1" };
+  const fromDocument = { kind: "document", location: "§1" };
   const roles: [string, string, number][] = [
     ["p", "premise", 12],
     ["a", "supposition", 8],
@@ -37,8 +37,8 @@ function largeArgument(seed: number): unknown {
       id: `${prefix}${i}`,
       text: `${role} ${i}`,
       role,
-      speaker: "author",
-      origin: paper,
+      side: "proponent",
+      origin: fromDocument,
     }))
   );
   const ids = claims.map((c) => c.id);
@@ -52,7 +52,7 @@ function largeArgument(seed: number): unknown {
       if (!premises.includes(pick)) premises.push(pick);
     }
     const discharges = random() < 0.5 ? premises.filter((p) => p.startsWith("a")).slice(0, 1) : [];
-    const origin = random() < 0.8 ? paper : { kind: "proposed", reason: "AI の提案" };
+    const origin = random() < 0.8 ? fromDocument : { kind: "proposed", reason: "AI の提案" };
     return {
       id: `s${k}`,
       premises,

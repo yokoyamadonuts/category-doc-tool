@@ -112,7 +112,7 @@ program
 // Argue command
 program
   .command("argue <file>")
-  .description("Check the structure of an argument (claims, supports, objections, replies) written as JSON")
+  .description("Check the logical structure of a document's argument (claims, supports, objections, replies) written as JSON")
   .option("--json", "Print catdoc-argue's report as JSON")
   // A usage error is "could not check", exit 2, not 1 ("errors in the input"). --help keeps exit code 0.
   .exitOverride((error) => process.exit(error.exitCode === 0 ? 0 : 2))

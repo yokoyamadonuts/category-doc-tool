@@ -44,13 +44,13 @@ function commonLines(findings: ArgueFindings): string[] {
   ];
 }
 
-function paperLines(paper: NonNullable<ArgueReport["paper"]>): string[] {
+function documentLines(document: NonNullable<ArgueReport["document"]>): string[] {
   return [
-    "論文に書かれたものだけ",
-    ...commonLines(paper),
-    `  要らない前提: ${list(paper.unnecessaryPremises.map((u) => `${u.premise}(結論 ${u.conclusion})`))}`,
-    `  すべての経路が通る主張: ${list(paper.chokepoints.map((c) => `${c.claim}(結論 ${c.conclusion})`))}`,
-    `  届く結論: ${list(paper.reached)}`,
+    "資料に書かれたものだけ",
+    ...commonLines(document),
+    `  要らない前提: ${list(document.unnecessaryPremises.map((u) => `${u.premise}(結論 ${u.conclusion})`))}`,
+    `  すべての経路が通る主張: ${list(document.chokepoints.map((c) => `${c.claim}(結論 ${c.conclusion})`))}`,
+    `  届く結論: ${list(document.reached)}`,
   ];
 }
 
@@ -68,12 +68,12 @@ function proposalLines(withProposals: NonNullable<ArgueReport["withProposals"]>)
 
 /**
  * The report as text for people. With errors, only the errors (one per line);
- * otherwise the findings for the paper alone, then with the AI's proposals.
+ * otherwise the findings for the document alone, then with the AI's proposals.
  * This is a check of structure only: it says nothing about whether an inference is valid.
  */
 export function formatArgueReport(report: ArgueReport): string {
-  if (report.errors.length > 0 || report.paper === null || report.withProposals === null) {
+  if (report.errors.length > 0 || report.document === null || report.withProposals === null) {
     return [`入力の誤り(${report.errors.length})`, ...report.errors.map((e) => `  ${e}`)].join("\n");
   }
-  return [...paperLines(report.paper), "", ...proposalLines(report.withProposals)].join("\n");
+  return [...documentLines(report.document), "", ...proposalLines(report.withProposals)].join("\n");
 }

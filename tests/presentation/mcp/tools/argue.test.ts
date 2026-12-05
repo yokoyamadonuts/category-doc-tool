@@ -53,10 +53,10 @@ describe("catdoc_argue_check", () => {
   });
 
   it("入力の誤りは報告の errors として返る", async () => {
-    const result = await call(readCase("paper-uses-proposal", "input.json"));
+    const result = await call(readCase("document-uses-proposal", "input.json"));
 
     expect(result.isError).toBeUndefined();
-    expect(JSON.parse(result.text)).toEqual(readCase("paper-uses-proposal", "expected.json"));
+    expect(JSON.parse(result.text)).toEqual(readCase("document-uses-proposal", "expected.json"));
   });
 
   it("argument が配列や文字列なら誤りの結果になり、サーバーは次の呼び出しにも答える", async () => {

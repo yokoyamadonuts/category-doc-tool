@@ -5,7 +5,7 @@
  * are not changed on this side.
  */
 
-/** Findings computed in both views (the paper alone, and the paper with the AI's proposals). */
+/** Findings computed in both views (the document alone, and the document with the AI's proposals). */
 export type ArgueFindings = {
   ungrounded: string[];
   circular: string[];
@@ -17,10 +17,10 @@ export type ArgueFindings = {
 /** A tree of supports: a leaf is a claim, a node is a support whose children follow its premises. */
 export type ArgueTree = { claim: string } | { support: string; from: ArgueTree[] };
 
-/** The result of checking an argument. `paper` and `withProposals` are null when `errors` is not empty. */
+/** The result of checking an argument. `document` and `withProposals` are null when `errors` is not empty. */
 export type ArgueReport = {
   errors: string[];
-  paper:
+  document:
     | (ArgueFindings & {
         unnecessaryPremises: { conclusion: string; premise: string }[];
         chokepoints: { conclusion: string; claim: string }[];

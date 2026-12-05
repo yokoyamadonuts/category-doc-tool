@@ -209,7 +209,7 @@ Linux では glibc 2.36 以上が必要です(musl の環境、Alpine などで�
 
 ### 論証の検査(`catdoc argue`)
 
-哲学の論文の論証(主張、支え、反論、応答)を JSON に起こすと、構造の抜け漏れを返します。判定は、Lean 4 で正しさを証明した検査器 [`catdoc-argue`](https://github.com/yokoyamadonuts/catdoc-argue)(submodule `vendor/catdoc-argue`)が行い、CLI と MCP はその結果を変えずに返します。
+資料(論文、設計資料、議事録、議論のログなど)の論証を、主張、支え、反論、応答の JSON に起こすと、論理の構造と論証の抜け漏れを返します。判定は、Lean 4 で正しさを証明した検査器 [`catdoc-argue`](https://github.com/yokoyamadonuts/catdoc-argue)(submodule `vendor/catdoc-argue`)が行い、CLI と MCP はその結果を変えずに返します。
 見るのは構造だけで、推論が妥当かどうかや前提が真かどうかは判定しません。
 
 ```bash
@@ -217,15 +217,15 @@ catdoc argue argument.json          # 項目ごとに表示
 catdoc argue argument.json --json   # catdoc-argue の報告を JSON のまま表示
 ```
 
-返すもの(論文に書かれたものだけで計算した結果と、AI の提案を含めた結果を分けて返します):
+返すもの(資料に書かれたものだけで計算した結果と、AI の提案を含めた結果を分けて返します):
 
-- 根拠のない主張(著者の主張で、前提でも仮定でもなく、どの支えの結論でもないもの)
+- 根拠のない主張(資料が論じる側の主張で、前提でも仮定でもなく、どの支えの結論でもないもの)
 - 論点先取(支えをたどって自分自身に戻る主張)
 - 応答のない反論と、反論の結論だけを攻める応答
-- 要らない前提と、論文の結論へのすべての経路が通る主張
+- 要らない前提と、資料の結論へのすべての経路が通る主張
 - 提案を使う別の経路(提案した支えを1つ以上使って結論に届く支えの木)
 
-入力の形、出力の形、誤りの文言の一覧、証明した定理は、`catdoc-argue` の README にあります。論文に書かれた主張と支えには原文の位置(`origin: {"kind": "paper", "location": "§2 ¶3"}`)が、AI が補ったものには理由(`{"kind": "proposed", "reason": "…"}`)が要ります。
+入力の形、出力の形、誤りの文言の一覧、証明した定理は、`catdoc-argue` の README にあります。資料に書かれた主張と支えには原文の位置(`origin: {"kind": "document", "location": "§2 ¶3"}`)が、AI が補ったものには理由(`{"kind": "proposed", "reason": "…"}`)が要ります。主張の立場は、資料が論じる側(`"side": "proponent"`)か、反対する側(`"opponent"`)です。議事録の発言者などの名前は `speaker` に書けます(検査には使いません)。
 
 終了コードは、入力の誤り(`errors`)がなければ 0(抜け漏れが見つかっても 0)、入力の誤りがあれば 1、ファイルが読めないか検査そのものができなければ 2 です。
 
@@ -442,7 +442,7 @@ catdoc mcp --dashboard --port 3000
 | `catdoc_get_graph` | グラフデータ取得 |
 | `catdoc_argue_check` | 論証の構造の検査。引数 `argument` に論証の JSON を渡すと、`catdoc-argue` の報告をそのまま返す(上の「論証の検査」) |
 
-`catdoc_argue_check` は、論証が読めないか検査そのものができなければ、その理由を `isError` の結果で返します。入力の形の決まりに反する論証(ID の重複、論文の支えが提案の主張を使うなど)は、報告の `errors` として返ります。
+`catdoc_argue_check` は、論証が読めないか検査そのものができなければ、その理由を `isError` の結果で返します。入力の形の決まりに反する論証(ID の重複、資料の支えが提案の主張を使うなど)は、報告の `errors` として返ります。
 
 検証の道具は、どれも `catdoc-verify` の結果(またはその1項目 `{errors, id, name, valid, warnings}`)をそのまま JSON で返します。指した ID の項目がなければ「見つからない」誤り、検証そのものができなければ、その理由を `isError` の結果で返します。
 

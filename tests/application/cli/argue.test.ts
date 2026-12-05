@@ -46,7 +46,7 @@ describe("formatArgueReport", () => {
   it("errors のある報告は誤りを1行ずつ書き、ほかの見出しを出さない", () => {
     const report: ArgueReport = {
       errors: ["Claim 'c1' is defined more than once", "Support 's1' has no premises"],
-      paper: null,
+      document: null,
       withProposals: null,
     };
 
