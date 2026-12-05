@@ -54,7 +54,8 @@
     "ci": "bun run lint && bun run typecheck && bun run test",
     "build:verifier": "cd vendor/catdoc-verified && scripts/build-exe.sh",
     "prepublishOnly": "bun scripts/pack-native.ts --check",
-    "test:mutation": "stryker run"
+    "test:mutation": "stryker run",
+    "test:mutation:trace": "stryker run stryker.trace.config.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
