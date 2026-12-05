@@ -2,6 +2,7 @@ name: mutation
 
 # A full run (stryker.config.mjs, 253 mutants) took about 7 minutes on an 8-core Mac,
 # and a 4-core runner is slower, so it runs weekly and by hand rather than on every pull request.
+# The path and trace run (stryker.trace.config.mjs, about 310 mutants) follows it in the same job.
 on:
   schedule:
     - cron: "0 18 * * 0" # Monday 03:00 JST
@@ -17,7 +18,8 @@ concurrency:
 jobs:
   stryker:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The main run takes about 9.5 minutes here and the trace run about as long, plus setup.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,10 +39,16 @@ jobs:
         run: bun run build:verifier
       - run: bun install --frozen-lockfile
       # Fails when the score is below thresholds.break.
-      - run: bun run test:mutation
+      - id: mutation
+        run: bun run test:mutation
+      # Also fails below its own thresholds.break; runs even when the main run's score fell short.
+      - run: bun run test:mutation:trace
+        if: ${{ !cancelled() && (steps.mutation.outcome == 'success' || steps.mutation.outcome == 'failure') }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: mutation-report
-          path: reports/mutation/
+          path: |
+            reports/mutation/
+            reports/mutation-trace/
           if-no-files-found: warn
