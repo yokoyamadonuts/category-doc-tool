@@ -10,6 +10,7 @@ import fc from "fast-check";
 import { type Category, createCategory } from "../../src/domain/entities/Category";
 import { createCategoryObject } from "../../src/domain/entities/Object";
 import { createMorphism } from "../../src/domain/entities/Morphism";
+import type { CategoryConfig, FunctorConfig, NaturalTransformationConfig } from "../../src/infrastructure/parsers/YamlParser";
 import { text } from "./arbitraries";
 
 /** An id the entity constructors accept: text that is not blank. */
@@ -80,4 +81,127 @@ export function graphWithPair(
   options: { maxObjects?: number; maxMorphisms?: number } = {}
 ): fc.Arbitrary<GraphWithPair> {
   return graph(options).chain((category) => pairIn(category).map((pair) => ({ category, ...pair })));
+}
+
+// =============================================================================
+// Several categories joined by functors and natural transformations
+// =============================================================================
+
+export const MAX_TOTAL_OBJECTS = 12;
+export const MAX_FUNCTORS = 6;
+export const MAX_NAT_TRANSFORMATIONS = 3;
+
+/** Plain data for TraversalService's cross-category search; convert it with YamlParser.toEntities. */
+export type DomainPathCase = {
+  config: CategoryConfig;
+  sourceObject: string;
+  targetCategory: string;
+};
+
+/** Pairs each key with the value at the same position. */
+function zipRecord(keys: readonly string[], values: readonly string[]): Record<string, string> {
+  return Object.fromEntries(keys.map((key, index) => [key, values[index]]));
+}
+
+/**
+ * 2 to 4 categories with distinct ids and up to 12 objects in all (object ids are
+ * distinct across categories, so the first category holding an object is unambiguous).
+ * Category ids hold no ":", because findDomainPath keys its states as "<category>:<object>".
+ * 0 to 6 functors between known categories (self-loops and cycles included, about 1 end
+ * in 10 an unknown category id) whose objectMapping sends some objects of the source
+ * category mostly into the target category, sometimes to an object of another category
+ * or to an id that is no object. 0 to 3 natural transformations, whose components
+ * start at any object (or an unknown id). The source object is mostly an object, the
+ * target category mostly a known one, and about a third of the time the source's own.
+ * Categories have no morphisms: these searches only read objects and mappings.
+ */
+export function domainPathCase(): fc.Arbitrary<DomainPathCase> {
+  const categoryIds = fc.uniqueArray(
+    identifier.filter((value) => !value.includes(":")),
+    { minLength: 2, maxLength: 4 }
+  );
+  return categoryIds
+    .chain((ids) =>
+      fc
+        .uniqueArray(identifier, { minLength: ids.length, maxLength: MAX_TOTAL_OBJECTS })
+        .chain((objectIds) =>
+          fc
+            // The first ids.length objects go one to each category, the rest anywhere.
+            .array(fc.integer({ min: 0, max: ids.length - 1 }), {
+              minLength: objectIds.length - ids.length,
+              maxLength: objectIds.length - ids.length,
+            })
+            .map((rest) => {
+              const owner = [...ids.keys(), ...rest];
+              const objectsOf = ids.map((_, index) => objectIds.filter((_o, at) => owner[at] === index));
+              return { ids, objectIds, objectsOf };
+            })
+        )
+    )
+    .chain(({ ids, objectIds, objectsOf }) => {
+      const categoryOf = (index: number) => objectsOf[index];
+      const functor = (index: number): fc.Arbitrary<FunctorConfig> =>
+        fc.tuple(endpoint(ids), endpoint(ids)).chain(([sourceCategory, targetCategory]) => {
+          const sourceObjects = ids.includes(sourceCategory) ? categoryOf(ids.indexOf(sourceCategory)) : objectIds;
+          const targetObjects = ids.includes(targetCategory) ? categoryOf(ids.indexOf(targetCategory)) : objectIds;
+          const image = fc.oneof(
+            { weight: 7, arbitrary: fc.constantFrom(...targetObjects) },
+            { weight: 2, arbitrary: fc.constantFrom(...objectIds) },
+            { weight: 1, arbitrary: foreignTo(objectIds) }
+          );
+          return fc.subarray(sourceObjects, { minLength: Math.ceil(sourceObjects.length / 2) }).chain((keys) =>
+            fc.array(image, { minLength: keys.length, maxLength: keys.length }).map((values) => ({
+              id: `F${index}`,
+              name: `F${index}`,
+              sourceCategory,
+              targetCategory,
+              objectMapping: zipRecord(keys, values),
+              morphismMapping: {},
+            }))
+          );
+        });
+      const naturalTransformation = (index: number): fc.Arbitrary<NaturalTransformationConfig> =>
+        fc.uniqueArray(endpoint(objectIds), { maxLength: 4 }).chain((keys) =>
+          fc.array(identifier, { minLength: keys.length, maxLength: keys.length }).map((values) => ({
+            id: `N${index}`,
+            name: `N${index}`,
+            sourceFunctor: "F0",
+            targetFunctor: "F1",
+            components: zipRecord(keys, values),
+          }))
+        );
+      return fc
+        .tuple(
+          fc
+            .integer({ min: 0, max: MAX_FUNCTORS })
+            .chain((count) => fc.tuple(...Array.from({ length: count }, (_, index) => functor(index)))),
+          fc
+            .integer({ min: 0, max: MAX_NAT_TRANSFORMATIONS })
+            .chain((count) => fc.tuple(...Array.from({ length: count }, (_, index) => naturalTransformation(index)))),
+          endpoint(objectIds)
+        )
+        .chain(([functors, naturalTransformations, sourceObject]) => {
+          const home = ids[objectsOf.findIndex((objects) => objects.includes(sourceObject))];
+          const targetCategory = fc.oneof(
+            { weight: 3, arbitrary: fc.constant(home ?? ids[0]) },
+            { weight: 5, arbitrary: fc.constantFrom(...ids) },
+            { weight: 1, arbitrary: foreignTo(ids) }
+          );
+          return targetCategory.map((target) => ({
+            config: {
+              categories: ids.map((id, index) => ({
+                id,
+                name: id,
+                objects: objectsOf[index].map((objectId) => ({ id: objectId, title: objectId, domain: "pbt" })),
+                morphisms: [],
+                compositions: [],
+              })),
+              functors: [...functors],
+              naturalTransformations: [...naturalTransformations],
+            },
+            sourceObject,
+            targetCategory: target,
+          }));
+        });
+    });
 }
