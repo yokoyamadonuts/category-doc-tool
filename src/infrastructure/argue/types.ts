@@ -50,8 +50,23 @@ export type SchemeMatchResult = {
 };
 
 /**
- * The result of checking an argument. `document`, `withProposals` and `schemeMatches` are null
- * when `errors` is not empty.
+ * The result of checking the modal derivation attached to one support.
+ * `checked`: the derivation passed, so in every Kripke model of the chosen system (K, T, S4, S5;
+ * constant domains) the support's conclusion holds wherever its premises hold.
+ * `failed`: the derivation did not pass the check (`errors` says at which step and why).
+ * `unchecked`: the support has no derivation.
+ * `missingPremises` are formulas the derivation uses as premises that are not premises of the support.
+ */
+export type DerivationResult = {
+  support: string;
+  status: "checked" | "failed" | "unchecked";
+  errors: string[];
+  missingPremises: string[];
+};
+
+/**
+ * The result of checking an argument. `document`, `withProposals`, `schemeMatches` and `derivations`
+ * are null when `errors` is not empty.
  */
 export type ArgueReport = {
   errors: string[];
@@ -68,6 +83,7 @@ export type ArgueReport = {
       })
     | null;
   schemeMatches: SchemeMatchResult[] | null;
+  derivations: DerivationResult[] | null;
 };
 
 /**

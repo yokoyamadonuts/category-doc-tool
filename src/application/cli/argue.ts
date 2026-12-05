@@ -1,5 +1,5 @@
 /**
- * CLI argue command: checks the structure of an argument written as JSON.
+ * CLI argue command: checks the structure of an argument written as JSON, and the modal derivations attached to its supports.
  *
  * The check is done by the proved checker catdoc-argue. Its findings and messages
  * are printed as they are: nothing is added, reworded, reordered or dropped.
@@ -13,6 +13,7 @@ import {
   type ArgueFindings,
   type ArgueReport,
   type ArgueTree,
+  type DerivationResult,
   type Scheme,
   type SchemeArrow,
   type SchemeMatchResult,
@@ -96,23 +97,49 @@ function schemeMatchLines(matches: SchemeMatchResult[], schemes: Scheme[]): stri
   return ["論証の型との照らし合わせ", ...matches.flatMap((m) => matchLines(m, names))];
 }
 
+function derivationLines(result: DerivationResult): string[] {
+  if (result.status === "checked") return [`  ${result.support}: 検査済み`];
+  return [
+    `  ${result.support}: 通らなかった`,
+    ...(result.missingPremises.length === 0 ? [] : [`    書かれていない前提の候補: ${list(result.missingPremises)}`]),
+    ...result.errors.map((e) => `    誤り: ${e}`),
+  ];
+}
+
+/**
+ * The section on the supports' derivations: each checked or failed support,
+ * then only the number of supports without a derivation.
+ */
+function derivationSectionLines(derivations: DerivationResult[]): string[] {
+  const unchecked = derivations.filter((d) => d.status === "unchecked").length;
+  return [
+    "導出の検査",
+    ...derivations.filter((d) => d.status !== "unchecked").flatMap(derivationLines),
+    ...(unchecked === 0 ? [] : [`  導出のない支え: ${unchecked}`]),
+  ];
+}
+
 /**
  * The report as text for people. With errors, only the errors (one per line);
  * otherwise the findings for the document alone, then with the AI's proposals,
- * then (when the argument has scheme matches) the matches against argument schemes.
+ * then (when the argument has scheme matches) the matches against argument schemes,
+ * then (when some support has a derivation) the check of the derivations.
  * `schemes` gives the names of the schemes; without it, a scheme is shown by its ID.
- * This is a check of structure only: it says nothing about whether an inference is valid.
+ * A derivation that did not pass is reported as such; nothing here says that an inference is invalid.
  */
 export function formatArgueReport(report: ArgueReport, schemes: Scheme[] = []): string {
   if (report.errors.length > 0 || report.document === null || report.withProposals === null) {
     return [`入力の誤り(${report.errors.length})`, ...report.errors.map((e) => `  ${e}`)].join("\n");
   }
   const matches = report.schemeMatches ?? [];
+  const derivations = report.derivations ?? [];
+  const hasDerivation = derivations.some((d) => d.status !== "unchecked");
   return [
     ...documentLines(report.document),
     "",
     ...proposalLines(report.withProposals),
     ...(matches.length === 0 ? [] : ["", ...schemeMatchLines(matches, schemes)]),
+    ...(hasDerivation ? ["", ...derivationSectionLines(derivations)] : []),
   ].join("\n");
 }
 

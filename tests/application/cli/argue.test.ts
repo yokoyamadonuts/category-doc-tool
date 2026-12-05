@@ -58,6 +58,7 @@ describe("formatArgueReport", () => {
       document: null,
       withProposals: null,
       schemeMatches: null,
+      derivations: null,
     };
 
     const text = formatArgueReport(report);
@@ -91,6 +92,38 @@ describe("formatArgueReport", () => {
 
   it("argueSchemes が catdoc-argue の型の一覧を返す", async () => {
     expect(await argueSchemes()).toEqual(await readSchemes());
+  });
+
+  it("modal-plantinga-s4 の報告は、最後の導出の検査の節に通らなかった支えと sym の段を書く", async () => {
+    const text = formatArgueReport(await readReport("modal-plantinga-s4"));
+    const start = text.indexOf("導出の検査");
+    const section = text.slice(start);
+
+    expect(start).toBeGreaterThan(text.indexOf("提案を使う別の経路"));
+    expect(section).toContain("s1: 通らなかった");
+    expect(section).toContain("Step 0.1.1 (sym): rule 'sym' is not available in S4");
+  });
+
+  it("modal-plantinga-s5 の報告は、支えを検査済みと書く", async () => {
+    expect(formatArgueReport(await readReport("modal-plantinga-s5"))).toContain("s1: 検査済み");
+  });
+
+  it("modal-missing-premise の報告は、書かれていない前提の候補を書く", async () => {
+    expect(formatArgueReport(await readReport("modal-missing-premise"))).toContain(
+      "書かれていない前提の候補: (imp G H)",
+    );
+  });
+
+  it("modal-bad-formula の報告は、導出のない支えを数だけ書く", async () => {
+    const text = formatArgueReport(await readReport("modal-bad-formula"));
+
+    expect(text).toContain("s2: 検査済み");
+    expect(text).toContain("導出のない支え: 1");
+    expect(text).not.toContain("s3:");
+  });
+
+  it("導出がどの支えにもなければ、導出の検査の節を出さない", async () => {
+    expect(formatArgueReport(await readReport("seeded-gaps"))).not.toContain("導出の検査");
   });
 
   it("照らし合わせの誤りを書く", async () => {

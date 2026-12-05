@@ -77,6 +77,12 @@ describe("runArgue", () => {
     expect(report).toEqual(readCase("reductio-implicit-assumption", "expected.json") as typeof report);
   });
 
+  it("modal-plantinga-s4 の報告が expected.json と同じ", async () => {
+    const report = await runArgue(readCase("modal-plantinga-s4", "input.json"));
+
+    expect(report).toEqual(readCase("modal-plantinga-s4", "expected.json") as typeof report);
+  });
+
   it("listSchemes が組み込みの7つの型を返す", async () => {
     const schemes = await listSchemes();
 

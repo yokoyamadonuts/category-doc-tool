@@ -209,8 +209,8 @@ Linux では glibc 2.36 以上が必要です(musl の環境、Alpine などで�
 
 ### 論証の検査(`catdoc argue`)
 
-資料(論文、設計資料、議事録、議論のログなど)の論証を、主張、支え、反論、応答の JSON に起こすと、論理の構造と論証の抜け漏れを返します。判定は、Lean 4 で正しさを証明した検査器 [`catdoc-argue`](https://github.com/yokoyamadonuts/catdoc-argue)(submodule `vendor/catdoc-argue`)が行い、CLI と MCP はその結果を変えずに返します。
-見るのは構造だけで、推論が妥当かどうかや前提が真かどうかは判定しません。
+資料(論文、設計資料、議事録、議論のログなど)の論証を、主張、支え、反論、応答の JSON に起こすと、論理の構造と論証の抜け漏れを返し、支えに付けた様相述語論理の導出を検査します。判定は、Lean 4 で正しさを証明した検査器 [`catdoc-argue`](https://github.com/yokoyamadonuts/catdoc-argue)(submodule `vendor/catdoc-argue`)が行い、CLI と MCP はその結果を変えずに返します。
+前提が真かどうかは判定しません。導出の検査に通らなかった支えについても、言うのは「この導出は検査を通らなかった」と、どの段で何が足りないかだけです。
 
 ```bash
 catdoc argue argument.json          # 項目ごとに表示
@@ -226,9 +226,14 @@ catdoc argue --schemes              # 論証の型(帰謬法、比較による�
 - 要らない前提と、資料の結論へのすべての経路が通る主張
 - 提案を使う別の経路(提案した支えを1つ以上使って結論に届く支えの木)
 - 論証の型との照らし合わせ(論証に `schemeMatches` があるとき)
+- 導出の検査(支えに `derivation` があるとき。支えごとに、検査済み、通らなかった、導出なしのどれか)
 
 論証の型は、帰謬法、場合分け、反例による反駁、因果の主張、最善の説明への推論、類推、比較による選択(設計資料の ADR の形)の7つです。型は役割(帰謬法なら「仮定」「矛盾」「仮定の否定」)と、役割どうしの射(「仮定から矛盾を導く」など)からなります。
 `schemeMatches` で、型の役割を資料の主張に、型の射を資料の支えの木に対応させると(一部だけでよい)、対応が型の条件を満たすかと、型のうち資料に無い役割と射(`missingRoles`、`missingArrows`)を返します。たとえば、評価の基準を書いていない ADR を比較による選択の型に照らし合わせると、役割 `criteria` と射 `evaluate` が欠けていると返ります。言うのは型のどこが欠けているかだけで、資料の主張が正しいかは言いません。
+
+導出の検査では、主張に式(`formula`。`(box (P a))` のような S 式)を書き、支えにラベル付き自然演繹の導出(`derivation`)を付けます。体系は `system` で K、T、S4、S5 から選び、既定は S5 です。量化の定義域は世界によらず一定です。
+導出が検査を通った支えは「検査済み」で、選んだ体系のすべての Kripke モデルで、前提が成り立てば結論も成り立ちます(Lean で証明した `support_checked_sound`)。導出が支えに書かれていない前提を使っていれば、その式を書かれていない前提の候補(`missingPremises`)として返します。
+たとえば Plantinga の様相的存在論的論証(「神が必然的に存在することは可能である、ゆえに神は存在する」)の導出は、S5 では検査済みになり、S4 では対称律(`sym`)の段で通りません。
 
 入力の形、出力の形、誤りの文言の一覧、証明した定理は、`catdoc-argue` の README にあります。資料に書かれた主張と支えには原文の位置(`origin: {"kind": "document", "location": "§2 ¶3"}`)が、AI が補ったものには理由(`{"kind": "proposed", "reason": "…"}`)が要ります。主張の立場は、資料が論じる側(`"side": "proponent"`)か、反対する側(`"opponent"`)です。議事録の発言者などの名前は `speaker` に書けます(検査には使いません)。
 
@@ -445,7 +450,7 @@ catdoc mcp --dashboard --port 3000
 | `catdoc_list_natural_transformations` | 自然変換一覧取得 |
 | `catdoc_show_natural_transformation` | 自然変換詳細表示 |
 | `catdoc_get_graph` | グラフデータ取得 |
-| `catdoc_argue_check` | 論証の構造の検査と、論証の型との照らし合わせ。引数 `argument` に論証の JSON を渡すと、`catdoc-argue` の報告をそのまま返す(上の「論証の検査」) |
+| `catdoc_argue_check` | 論証の構造の検査、論証の型との照らし合わせ、支えの導出の検査。引数 `argument` に論証の JSON を渡すと、`catdoc-argue` の報告をそのまま返す(上の「論証の検査」) |
 | `catdoc_argue_schemes` | 論証の型の一覧(引数なし)。`catdoc-argue` の型の一覧をそのまま返す |
 
 `catdoc_argue_check` は、論証が読めないか検査そのものができなければ、その理由を `isError` の結果で返します。入力の形の決まりに反する論証(ID の重複、資料の支えが提案の主張を使うなど)は、報告の `errors` として返ります。

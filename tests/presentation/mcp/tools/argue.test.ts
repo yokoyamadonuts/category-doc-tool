@@ -67,6 +67,23 @@ describe("catdoc_argue_check", () => {
     expect(description).toContain("catdoc_argue_schemes");
   });
 
+  it("説明文に system と derivation の書き方と検査済みの意味がある", async () => {
+    const { tools } = await client.listTools();
+    const description = tools.find((t) => t.name === "catdoc_argue_check")?.description ?? "";
+
+    expect(description).toContain('"system"');
+    expect(description).toContain("derivation");
+    expect(description).toContain("diaE");
+    expect(description).toContain("every Kripke model");
+  });
+
+  it("導出の付いた論証の報告が expected.json と同じ内容", async () => {
+    const result = await call(readCase("modal-plantinga-s5", "input.json"));
+
+    expect(result.isError).toBeUndefined();
+    expect(JSON.parse(result.text)).toEqual(readCase("modal-plantinga-s5", "expected.json"));
+  });
+
   it("catdoc_argue_schemes が7つの型を返す", async () => {
     const result = await client.callTool({ name: "catdoc_argue_schemes", arguments: {} });
     const content = result.content as { type: string; text: string }[];
