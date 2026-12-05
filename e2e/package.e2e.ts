@@ -4,8 +4,9 @@
  * The tarball from `npm pack` ($CATDOC_E2E_TARBALL, or one packed here from
  * the working tree) is installed with `bun add` into a temporary directory,
  * and the installed `catdoc` and `catdoc-mcp` are run as child processes.
- * Nothing in the repository's src/ is called. CATDOC_VERIFY_PATH is removed
- * from the environment, so catdoc-verify comes from the package's native/.
+ * Nothing in the repository's src/ is called. CATDOC_VERIFY_PATH and CATDOC_ARGUE_PATH
+ * are removed from the environment, so catdoc-verify and catdoc-argue come from the
+ * package's native/.
  *
  * Not part of `bun test` / `bun run ci` (the file name has no ".test");
  * run it with `bun run test:e2e`.
@@ -27,7 +28,10 @@ const TEST_TIMEOUT = 60_000;
 const childEnv: Record<string, string> = Object.fromEntries(
   Object.entries(process.env).filter(
     (entry): entry is [string, string] =>
-      entry[1] !== undefined && entry[0] !== "CATDOC_VERIFY_PATH" && entry[0] !== "CATDOC_PROJECT_PATH"
+      entry[1] !== undefined &&
+      entry[0] !== "CATDOC_VERIFY_PATH" &&
+      entry[0] !== "CATDOC_ARGUE_PATH" &&
+      entry[0] !== "CATDOC_PROJECT_PATH"
   )
 );
 
@@ -111,13 +115,18 @@ beforeAll(async () => {
   catdoc = join(installDir, "node_modules", ".bin", "catdoc");
   catdocMcp = join(installDir, "node_modules", ".bin", "catdoc-mcp");
 
-  const nativeName = `catdoc-verify-${process.platform}-${process.arch}`;
-  if (!existsSync(join(packageDir, "native", nativeName))) {
-    throw new Error(
-      `The installed package has no native/${nativeName}. Put it in the repository first: ` +
-        `copy vendor/catdoc-verified/build/bin/catdoc-verify to <dir>/${nativeName} ` +
-        `and run \`bun scripts/pack-native.ts <dir> --allow-partial\` (see README, "テストの種類").`
-    );
+  for (const [name, submodule] of [
+    ["catdoc-verify", "catdoc-verified"],
+    ["catdoc-argue", "catdoc-argue"],
+  ]) {
+    const nativeName = `${name}-${process.platform}-${process.arch}`;
+    if (!existsSync(join(packageDir, "native", nativeName))) {
+      throw new Error(
+        `The installed package has no native/${nativeName}. Put it in the repository first: ` +
+          `copy vendor/${submodule}/build/bin/${name} to <dir>/${nativeName} ` +
+          `and run \`bun scripts/pack-native.ts <dir> --allow-partial\` (see README, "テストの種類").`
+      );
+    }
   }
 
   initializedProject = join(workDir, "initialized");
@@ -146,6 +155,8 @@ describe("the installed package", () => {
       // catdoc-verify the package can find is this one.
       const verifier = join(packageDir, "native", `catdoc-verify-${process.platform}-${process.arch}`);
       expect(statSync(verifier).mode & 0o111).not.toBe(0);
+      const argue = join(packageDir, "native", `catdoc-argue-${process.platform}-${process.arch}`);
+      expect(statSync(argue).mode & 0o111).not.toBe(0);
       expect(existsSync(join(packageDir, "vendor"))).toBe(false);
     },
     TEST_TIMEOUT
@@ -244,7 +255,7 @@ describe("catdoc-mcp (MCP over stdio)", () => {
   }
 
   it(
-    "validate の道具が並ぶ",
+    "validate と argue の道具が並ぶ",
     async () => {
       const names = await withClient(initializedProject, async (client) =>
         (await client.listTools()).tools.map((tool) => tool.name)
@@ -256,6 +267,7 @@ describe("catdoc-mcp (MCP over stdio)", () => {
           "catdoc_validate_category",
           "catdoc_validate_functor",
           "catdoc_validate_natural_transformation",
+          "catdoc_argue_check",
         ])
       );
     },
@@ -311,6 +323,23 @@ describe("catdoc-mcp (MCP over stdio)", () => {
         const notFound = { isError: true, data: { error: "Category 'nope' not found" } };
         expect(await callTool(client, "catdoc_validate", { categoryId: "nope" })).toEqual(notFound);
         expect(await callTool(client, "catdoc_validate_category", { categoryId: "nope" })).toEqual(notFound);
+      });
+    },
+    TEST_TIMEOUT
+  );
+
+  it(
+    "catdoc_argue_check は seeded-gaps の論証に catdoc-argue の報告をそのまま返す",
+    async () => {
+      const cases = join(REPO_ROOT, "vendor", "catdoc-argue", "cases", "seeded-gaps");
+      const argument = JSON.parse(readFileSync(join(cases, "input.json"), "utf8")) as Record<string, unknown>;
+      const expected = JSON.parse(readFileSync(join(cases, "expected.json"), "utf8")) as unknown;
+
+      await withClient(initializedProject, async (client) => {
+        expect(await callTool(client, "catdoc_argue_check", { argument })).toEqual({
+          isError: undefined,
+          data: expected,
+        });
       });
     },
     TEST_TIMEOUT

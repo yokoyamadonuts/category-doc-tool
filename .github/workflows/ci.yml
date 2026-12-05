@@ -24,6 +24,10 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Build catdoc-verify
         run: bun run build:verifier
+      - name: Build catdoc-argue
+        run: bun run build:argue
+      - name: catdoc-argue reports the commit of the submodule
+        run: test "$(vendor/catdoc-argue/build/bin/catdoc-argue --commit)" = "$(git -C vendor/catdoc-argue rev-parse HEAD)"
       - run: bun install --frozen-lockfile
       - run: bun run ci
 
@@ -65,14 +69,24 @@ jobs:
         run: bun run build:verifier
       - name: The executable reports the commit of the submodule
         run: test "$(vendor/catdoc-verified/build/bin/catdoc-verify --commit)" = "$(git -C vendor/catdoc-verified rev-parse HEAD)"
-      - name: Name the executable by platform
+      - name: Build catdoc-argue
+        run: bun run build:argue
+      - name: catdoc-argue reports the commit of the submodule
+        run: test "$(vendor/catdoc-argue/build/bin/catdoc-argue --commit)" = "$(git -C vendor/catdoc-argue rev-parse HEAD)"
+      - name: Name the executables by platform
         run: |
           mkdir -p out
           cp vendor/catdoc-verified/build/bin/catdoc-verify "out/catdoc-verify-${{ matrix.platform }}"
+          cp vendor/catdoc-argue/build/bin/catdoc-argue "out/catdoc-argue-${{ matrix.platform }}"
       - uses: actions/upload-artifact@v4
         with:
           name: catdoc-verify-${{ matrix.platform }}
           path: out/catdoc-verify-${{ matrix.platform }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: catdoc-argue-${{ matrix.platform }}
+          path: out/catdoc-argue-${{ matrix.platform }}
           if-no-files-found: error
 
   package:
@@ -87,14 +101,14 @@ jobs:
           bun-version: 1.3.3
       - uses: actions/download-artifact@v4
         with:
-          pattern: catdoc-verify-*
+          pattern: catdoc-{verify,argue}-*
           path: artifacts
           merge-multiple: true
       # Artifacts lose the executable bit; pack-native restores it, and checks
-      # --commit of the one that runs here (linux-x64). Both files are required.
+      # --commit of the ones that run here (linux-x64). All four files are required.
       - name: Put the executables in native/
         run: bun scripts/pack-native.ts artifacts
-      # The same check as prepublishOnly: both files, mode 755.
+      # The same check as prepublishOnly: all four files, mode 755.
       - name: native/ is ready to publish
         run: bun scripts/pack-native.ts --check
       # The .tgz made here is the file to publish (`npm publish <tgz>`).
@@ -102,11 +116,13 @@ jobs:
         run: |
           mkdir -p pack
           npm pack --json --pack-destination pack > pack.json
-      - name: Both executables are in the package, with mode 755
+      - name: All four executables are in the package, with mode 755
         run: |
           bun -e '
             const [pack] = JSON.parse(await Bun.file("pack.json").text());
-            for (const want of ["native/catdoc-verify-darwin-arm64", "native/catdoc-verify-linux-x64"]) {
+            const wants = ["catdoc-verify", "catdoc-argue"].flatMap((name) =>
+              ["darwin-arm64", "linux-x64"].map((platform) => `native/${name}-${platform}`));
+            for (const want of wants) {
               const file = pack.files.find((f) => f.path === want);
               if (!file) { console.error("missing from the package: " + want); process.exit(1); }
               if ((file.mode & 0o777) !== 0o755) {
@@ -114,12 +130,12 @@ jobs:
                 process.exit(1);
               }
             }
-            console.log(pack.filename + " lists " + pack.files.length + " files, both executables included with mode 755");
+            console.log(pack.filename + " lists " + pack.files.length + " files, all four executables included with mode 755");
           '
       # The E2E file itself imports the MCP SDK (the client side).
       - run: bun install --frozen-lockfile
       # Installs this .tgz with `bun add` into a temporary directory and runs the
-      # installed catdoc and catdoc-mcp, with the linux-x64 catdoc-verify of native/.
+      # installed catdoc and catdoc-mcp, with the linux-x64 catdoc-verify and catdoc-argue of native/.
       - name: E2E against the package
         run: |
           CATDOC_E2E_TARBALL="$(bun -e 'console.log("pack/" + JSON.parse(await Bun.file("pack.json").text())[0].filename)')" \

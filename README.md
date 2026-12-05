@@ -56,13 +56,14 @@ CatDocは圏論（Category Theory）の数学的構造をドキュメント管�
 ## インストール
 
 ```bash
-# リポジトリをクローン(検証器 catdoc-verified は submodule)
+# リポジトリをクローン(検証器 catdoc-verified と catdoc-argue は submodule)
 git clone --recurse-submodules https://github.com/your-username/category-doc-tool.git
 cd category-doc-tool
 # すでにクローンしてあるなら: git submodule update --init
 
-# 検証器 catdoc-verify をビルド(Lean 4 の elan が要る)
+# 検証器 catdoc-verify と、論証の検査器 catdoc-argue をビルド(Lean 4 の elan が要る)
 bun run build:verifier
+bun run build:argue
 
 # 依存関係をインストール
 bun install
@@ -205,6 +206,35 @@ Linux では glibc 2.36 以上が必要です(musl の環境、Alpine などで�
 |-------|------|----------|
 | `CATDOC_VERIFY_PATH` | 使う `catdoc-verify` の実行ファイルのパス | (上の順で探す) |
 | `CATDOC_VERIFY_TIMEOUT_MS` | 検証器を待つ時間(ミリ秒)。超えると検証の失敗として止める | `10000` |
+
+### 論証の検査(`catdoc argue`)
+
+哲学の論文の論証(主張、支え、反論、応答)を JSON に起こすと、構造の抜け漏れを返します。判定は、Lean 4 で正しさを証明した検査器 [`catdoc-argue`](https://github.com/yokoyamadonuts/catdoc-argue)(submodule `vendor/catdoc-argue`)が行い、CLI と MCP はその結果を変えずに返します。
+見るのは構造だけで、推論が妥当かどうかや前提が真かどうかは判定しません。
+
+```bash
+catdoc argue argument.json          # 項目ごとに表示
+catdoc argue argument.json --json   # catdoc-argue の報告を JSON のまま表示
+```
+
+返すもの(論文に書かれたものだけで計算した結果と、AI の提案を含めた結果を分けて返します):
+
+- 根拠のない主張(著者の主張で、前提でも仮定でもなく、どの支えの結論でもないもの)
+- 論点先取(支えをたどって自分自身に戻る主張)
+- 応答のない反論と、反論の結論だけを攻める応答
+- 要らない前提と、論文の結論へのすべての経路が通る主張
+- 提案を使う別の経路(提案した支えを1つ以上使って結論に届く支えの木)
+
+入力の形、出力の形、誤りの文言の一覧、証明した定理は、`catdoc-argue` の README にあります。論文に書かれた主張と支えには原文の位置(`origin: {"kind": "paper", "location": "§2 ¶3"}`)が、AI が補ったものには理由(`{"kind": "proposed", "reason": "…"}`)が要ります。
+
+終了コードは、入力の誤り(`errors`)がなければ 0(抜け漏れが見つかっても 0)、入力の誤りがあれば 1、ファイルが読めないか検査そのものができなければ 2 です。
+
+実行ファイルを探す順と対応する環境は `catdoc-verify` と同じです(`CATDOC_ARGUE_PATH`、パッケージの `native/catdoc-argue-<platform>-<arch>`、`vendor/catdoc-argue/build/bin/catdoc-argue` の順)。
+
+| 変数名 | 説明 | デフォルト |
+|-------|------|----------|
+| `CATDOC_ARGUE_PATH` | 使う `catdoc-argue` の実行ファイルのパス | (上の順で探す) |
+| `CATDOC_ARGUE_TIMEOUT_MS` | 検査器を待つ時間(ミリ秒)。超えると検査の失敗として止める | `10000` |
 
 ### 4. オブジェクトの一覧表示
 
@@ -410,6 +440,9 @@ catdoc mcp --dashboard --port 3000
 | `catdoc_list_natural_transformations` | 自然変換一覧取得 |
 | `catdoc_show_natural_transformation` | 自然変換詳細表示 |
 | `catdoc_get_graph` | グラフデータ取得 |
+| `catdoc_argue_check` | 論証の構造の検査。引数 `argument` に論証の JSON を渡すと、`catdoc-argue` の報告をそのまま返す(上の「論証の検査」) |
+
+`catdoc_argue_check` は、論証が読めないか検査そのものができなければ、その理由を `isError` の結果で返します。入力の形の決まりに反する論証(ID の重複、論文の支えが提案の主張を使うなど)は、報告の `errors` として返ります。
 
 検証の道具は、どれも `catdoc-verify` の結果(またはその1項目 `{errors, id, name, valid, warnings}`)をそのまま JSON で返します。指した ID の項目がなければ「見つからない」誤り、検証そのものができなければ、その理由を `isError` の結果で返します。
 
@@ -422,6 +455,8 @@ catdoc mcp --dashboard --port 3000
 | `CATDOC_DASHBOARD_PORT` | ダッシュボードポート | `3000` |
 | `CATDOC_VERIFY_PATH` | `catdoc-verify` のパス(上の「検証器の場所」) | `native/` か `vendor/` |
 | `CATDOC_VERIFY_TIMEOUT_MS` | 検証器を待つ時間(ミリ秒) | `10000` |
+| `CATDOC_ARGUE_PATH` | `catdoc-argue` のパス(上の「論証の検査」) | `native/` か `vendor/` |
+| `CATDOC_ARGUE_TIMEOUT_MS` | 論証の検査器を待つ時間(ミリ秒) | `10000` |
 
 ## プロジェクト構造
 
@@ -466,32 +501,33 @@ bun run build
 | ミューテーション | コードをわざと壊しても、テストが落ちるか | `bun run test:mutation` | 週に1回と手動 |
 | E2E | `npm pack` で作ったパッケージを入れ、`catdoc` と `catdoc-mcp` が動くか | `bun run test:e2e` | `package` job(Linux x64) |
 
-`catdoc-verify` を呼ぶテストが多いため、先に `bun run build:verifier` が要ります。
+`catdoc-verify` と `catdoc-argue` を呼ぶテストが多いため、先に `bun run build:verifier` と `bun run build:argue` が要ります。
 `bun run ci` に入るのは lint、型チェック、`bun test` までで、E2E(ファイル名に `.test` が付かない)とミューテーションは入りません。
 
 - **PBT**(fast-check): YAML から検証器への入力への変換、`catdoc-verify` が返す報告の形、`formatReport`、検証器の探索(`locate`)の4つの性質を確かめます。乱数の種は環境変数 `FC_SEED` で決められ、なければ既定値 20261130 です。失敗すると種と経路が表示され、`FC_SEED=<種> bun run test:pbt` で再現できます。
 - **ミューテーション**(Stryker): 検証の経路(`src/infrastructure/verifier/`、`validate` のCLI・API・MCP、`YamlParser.ts` のスキーマ(射・合成・カテゴリ)と `parseContent`)の変異を作り、テストが落ちるかを見ます。設定は `stryker.config.mjs` で、Node.js 22 以上が要ります。結果は `reports/mutation/mutation.html` に出ます。直近(2026-11-30)の点数は 96.05%(253 個の変異)で、94% を下回ると失敗します(`thresholds.break`)。1回に8コアの Mac で約 7 分かかるため、CI(`.github/workflows/mutation.yml`)では月曜 3:00 JST と、Actions の画面から手で走らせるときだけ動きます。
 - **E2E**(`e2e/package.e2e.ts`): 作った `.tgz`(`CATDOC_E2E_TARBALL`、なければその場で `npm pack`)を一時ディレクトリに `bun add` し、入れた `catdoc` と `catdoc-mcp` を子プロセスとして動かします。リポジトリの `src/` は呼びません。依存を npm から取るため、ネットワークが要ります。
-  手元で走らせる前に、`native/catdoc-verify-<platform>-<arch>`(このマシンの `process.platform`-`process.arch`)が要ります。`native/` は git に入っておらず、`bun run build:verifier` では埋まりません。ないと、パッケージに検証器が入らず、ほとんどのテストが落ちます(E2E は初めにそう知らせて止まります)。次で用意します(Apple Silicon の Mac の例。Linux x64 なら `darwin-arm64` を `linux-x64` に)。
+  手元で走らせる前に、`native/catdoc-verify-<platform>-<arch>` と `native/catdoc-argue-<platform>-<arch>`(このマシンの `process.platform`-`process.arch`)が要ります。`native/` は git に入っておらず、`bun run build:verifier` と `bun run build:argue` では埋まりません。ないと、パッケージに検証器が入らず、ほとんどのテストが落ちます(E2E は初めにそう知らせて止まります)。次で用意します(Apple Silicon の Mac の例。Linux x64 なら `darwin-arm64` を `linux-x64` に)。
 
   ```sh
-  bun run build:verifier
+  bun run build:verifier && bun run build:argue
   mkdir -p /tmp/catdoc-bin
   cp vendor/catdoc-verified/build/bin/catdoc-verify /tmp/catdoc-bin/catdoc-verify-darwin-arm64
+  cp vendor/catdoc-argue/build/bin/catdoc-argue /tmp/catdoc-bin/catdoc-argue-darwin-arm64
   bun scripts/pack-native.ts /tmp/catdoc-bin --allow-partial
   ```
 
 ### リリース(npm への公開)
 
-公開するパッケージには、`native/` に2つの実行ファイル `catdoc-verify-darwin-arm64` と `catdoc-verify-linux-x64` が要ります。
-片方だけのパッケージを公開すると、もう片方の環境では検証が「`catdoc-verify` is not available for ...」で止まります。
+公開するパッケージには、`native/` に4つの実行ファイル `catdoc-verify-darwin-arm64`、`catdoc-verify-linux-x64`、`catdoc-argue-darwin-arm64`、`catdoc-argue-linux-x64` が要ります。
+欠けたパッケージを公開すると、その環境では検証や論証の検査が「`catdoc-verify` is not available for ...」(または `catdoc-argue`)で止まります。
 公開はメンテナが手で行います。CI は公開しません。
 
-1. CI(`.github/workflows/ci.yml`)の `package` job が作った成果物 `npm-package` を、GitHub Actions の実行結果の画面から落とし、中の `.tgz` を取り出します。この `.tgz` は、両方の実行ファイルが入り、モード 755 であることを CI が確かめたものです。
+1. CI(`.github/workflows/ci.yml`)の `package` job が作った成果物 `npm-package` を、GitHub Actions の実行結果の画面から落とし、中の `.tgz` を取り出します。この `.tgz` は、4つの実行ファイル(`catdoc-verify` と `catdoc-argue` の、それぞれ `darwin-arm64` と `linux-x64`)が入り、モード 755 であることを CI が確かめたものです。
 2. `npm publish <取り出した .tgz>` で公開します。
 
-手元のディレクトリから公開する場合は、CI の `native` job の成果物(両方の実行ファイル)を1つのディレクトリに置き、`bun scripts/pack-native.ts <そのディレクトリ>` で `native/` に入れてから `npm publish` します。
-`package.json` の `prepublishOnly`(`bun scripts/pack-native.ts --check`)が、`native/` に両方の実行ファイルがモード 755 でなければ、ディレクトリからの `npm publish` を止めます(`.tgz` を渡す公開では `prepublishOnly` は走りません)。
+手元のディレクトリから公開する場合は、CI の `native` job の成果物(4つの実行ファイル)を1つのディレクトリに置き、`bun scripts/pack-native.ts <そのディレクトリ>` で `native/` に入れてから `npm publish` します。
+`package.json` の `prepublishOnly`(`bun scripts/pack-native.ts --check`)が、`native/` に4つの実行ファイルがモード 755 でなければ、ディレクトリからの `npm publish` を止めます(`.tgz` を渡す公開では `prepublishOnly` は走りません)。
 
 ## ライセンス
 

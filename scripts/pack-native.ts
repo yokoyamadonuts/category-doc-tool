@@ -1,26 +1,27 @@
 /**
- * Puts the catdoc-verify executables built by CI into native/, ready for `npm pack`,
- * or checks that native/ is ready.
+ * Puts the catdoc-verify and catdoc-argue executables built by CI into native/,
+ * ready for `npm pack`, or checks that native/ is ready.
  *
  * Usage:
  *   bun scripts/pack-native.ts <dir> [--allow-partial]
  *   bun scripts/pack-native.ts --check
  *
- * Copy mode: <dir> holds catdoc-verify-darwin-arm64 and catdoc-verify-linux-x64.
- * native/ is emptied first, so that nothing stale is left in it. Both executables
- * must be there; a missing one is an error, unless --allow-partial is given (for a
- * local trial with the executable of one platform only). The CI `package` job
- * never passes --allow-partial.
+ * Copy mode: <dir> holds <name>-darwin-arm64 and <name>-linux-x64 for both names
+ * (catdoc-verify, catdoc-argue). native/ is emptied first, so that nothing stale is
+ * left in it. All four executables must be there; a missing one is an error, unless
+ * --allow-partial is given (for a local trial with the executables of one platform
+ * only). The CI `package` job never passes --allow-partial.
  *
  * Each executable gets mode 755 (artifacts lose the executable bit). The ones that
  * can run on this host (same platform and arch) are run with --commit, and the
- * commit must equal that of the submodule vendor/catdoc-verified; a copied file
+ * commit must equal that of its submodule (vendor/catdoc-verified for catdoc-verify,
+ * vendor/catdoc-argue for catdoc-argue); a copied file
  * whose commit does not match is deleted again. The others are skipped with a
  * message; the CI job of their own platform checks them.
  *
- * Check mode (`prepublishOnly`): copies nothing. Fails unless native/ holds both
- * executables with mode 755, and the one that runs on this host reports the
- * commit of the submodule.
+ * Check mode (`prepublishOnly`): copies nothing. Fails unless native/ holds all four
+ * executables with mode 755, and the ones that run on this host report the
+ * commit of their submodule.
  *
  * Exits non-zero on a missing file, a wrong mode or a mismatch.
  */
@@ -29,6 +30,11 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync, statSync } from
 import { join, resolve } from "path";
 
 const PLATFORMS = ["darwin-arm64", "linux-x64"];
+/** Each executable and the submodule whose commit it must report. */
+const EXECUTABLES = [
+  { name: "catdoc-verify", submodule: "catdoc-verified" },
+  { name: "catdoc-argue", submodule: "catdoc-argue" },
+];
 const root = resolve(import.meta.dir, "..");
 const target = join(root, "native");
 const here = `${process.platform}-${process.arch}`;
@@ -38,10 +44,10 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-function submoduleCommit(): string {
-  const run = Bun.spawnSync(["git", "-C", join(root, "vendor", "catdoc-verified"), "rev-parse", "HEAD"]);
+function submoduleCommit(submodule: string): string {
+  const run = Bun.spawnSync(["git", "-C", join(root, "vendor", submodule), "rev-parse", "HEAD"]);
   if (run.exitCode !== 0) {
-    fail("cannot read the commit of vendor/catdoc-verified (is the submodule checked out?)");
+    fail(`cannot read the commit of vendor/${submodule} (is the submodule checked out?)`);
   }
   return run.stdout.toString().trim();
 }
@@ -56,14 +62,15 @@ function commitMismatch(path: string, expected: string): string | null {
 
 function copyAll(source: string, allowPartial: boolean): void {
   if (!existsSync(source) || !statSync(source).isDirectory()) fail(`${source} is not a directory`);
-  const expected = submoduleCommit();
+  const expected = new Map(EXECUTABLES.map((e) => [e.name, submoduleCommit(e.submodule)]));
   rmSync(target, { recursive: true, force: true });
   mkdirSync(target, { recursive: true });
 
   let copied = 0;
   let failed = false;
-  for (const platform of PLATFORMS) {
-    const name = `catdoc-verify-${platform}`;
+  for (const [executable, platform] of EXECUTABLES.flatMap((e) => PLATFORMS.map((p) => [e.name, p] as const))) {
+    const commit = expected.get(executable)!;
+    const name = `${executable}-${platform}`;
     const from = join(source, name);
     if (!existsSync(from)) {
       if (allowPartial) {
@@ -84,7 +91,7 @@ function copyAll(source: string, allowPartial: boolean): void {
       console.log(`copied ${name} (not runnable on ${here}: --commit is not checked here)`);
       continue;
     }
-    const mismatch = commitMismatch(to, expected);
+    const mismatch = commitMismatch(to, commit);
     if (mismatch) {
       rmSync(to, { force: true });
       console.error(`pack-native: ${name} ${mismatch}; removed it from native/`);
@@ -92,7 +99,7 @@ function copyAll(source: string, allowPartial: boolean): void {
       continue;
     }
     copied += 1;
-    console.log(`copied ${name} (--commit matches ${expected})`);
+    console.log(`copied ${name} (--commit matches ${commit})`);
   }
 
   if (failed) process.exit(1);
@@ -100,10 +107,23 @@ function copyAll(source: string, allowPartial: boolean): void {
 }
 
 function checkAll(): void {
-  const expected = submoduleCommit();
+  let failed = false;
+  for (const { name: executable, submodule } of EXECUTABLES) {
+    if (checkExecutable(executable, submoduleCommit(submodule))) failed = true;
+  }
+  if (failed) {
+    fail(
+      "native/ is not ready to publish. Publish the .tgz of the CI `package` job, " +
+        "or run `bun scripts/pack-native.ts <dir>` with all four executables first."
+    );
+  }
+}
+
+/** Checks native/<executable>-<platform> for every platform. Returns true when one is not ready. */
+function checkExecutable(executable: string, expected: string): boolean {
   let failed = false;
   for (const platform of PLATFORMS) {
-    const name = `catdoc-verify-${platform}`;
+    const name = `${executable}-${platform}`;
     const path = join(target, name);
     if (!existsSync(path) || !statSync(path).isFile()) {
       console.error(`pack-native: native/${name} is missing`);
@@ -128,12 +148,7 @@ function checkAll(): void {
     }
     console.log(`ok native/${name} (--commit matches ${expected})`);
   }
-  if (failed) {
-    fail(
-      "native/ is not ready to publish. Publish the .tgz of the CI `package` job, " +
-        "or run `bun scripts/pack-native.ts <dir>` with both executables first."
-    );
-  }
+  return failed;
 }
 
 const args = process.argv.slice(2);
