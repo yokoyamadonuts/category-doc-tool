@@ -3,13 +3,14 @@
  *
  * catdoc_argue_check runs catdoc-argue, the proved checker of an argument's structure,
  * on the argument it is given and returns its report unchanged.
+ * catdoc_argue_schemes returns the argument schemes built into catdoc-argue, unchanged.
  */
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { ToolContext, ToolResult } from "../types.js";
 import { createToolResult, createErrorResult } from "../types.js";
-import { runArgue } from "../../../infrastructure/argue/runArgue.js";
+import { listSchemes, runArgue } from "../../../infrastructure/argue/runArgue.js";
 
 const DESCRIPTION = [
   "Check the logical structure of the argument in a document (a paper, a design document or ADR, meeting minutes,",
@@ -34,8 +35,23 @@ const DESCRIPTION = [
   '  "replies": [{"id", "premises": [claim ids], "objection": objection id,',
   '               "aim": {"kind": "premise", "claim": a premise of the objection} | {"kind": "link"} | {"kind": "conclusion"},',
   '               "origin"}]  (optional),',
-  '  "limit": 1..100, how many alternative routes to return (optional, default 20)',
+  '  "limit": 1..100, how many alternative routes to return (optional, default 20),',
+  '  "schemeMatches": [{"id", "scheme": scheme id, "roles": {role id: claim id, ...},',
+  '                     "arrows": {arrow id: support tree, ...}}]  (optional)',
   "}",
+  "",
+  "Scheme matches: to say that a part of the document has the form of an argument scheme (a reductio, a choice",
+  "by comparison as in an ADR, a causal claim, ...), first call catdoc_argue_schemes to see the schemes, their",
+  "roles and their arrows. Then map each role you find to a claim (`roles`) and each arrow you find to a tree of",
+  "supports (`arrows`): a leaf is {\"claim\": id}, a node is {\"from\": [trees, one per premise, in order], \"support\": id}.",
+  "The tree of an arrow ends at the claim of its output role, its leaves are the claims of its input roles (and",
+  "premises or suppositions of the document), and a supposition it does not take as an input must be discharged",
+  "inside it. A tree that is just a leaf maps an arrow whose input and output roles go to the same claim.",
+  "Map only what the document has: a role or an arrow you leave out is reported back as missing",
+  "(`missingRoles`, `missingArrows`), not as an error. To map an arrow, map its input and output roles. Each",
+  "result in `schemeMatches` has `valid` (no errors), `errors`, `missingRoles`, `missingArrows` and",
+  "`proposedArrows` (arrows whose tree uses a proposed support). This says where the scheme is matched and",
+  "where it is missing; it does not judge whether the document's claims are true.",
   "",
   "Rules: everything written in the document has origin.kind \"document\" and a non-empty location (such as the",
   "section and paragraph, or the time of a remark); anything you add (an unstated premise, a support the",
@@ -57,6 +73,21 @@ async function check(argument: unknown): Promise<ToolResult> {
   }
 }
 
+const SCHEMES_DESCRIPTION = [
+  "List the argument schemes built into catdoc-argue (reductio, cases, counterexample, causal, abduction,",
+  "analogy, comparison). Each scheme has roles (with the role the matched claim must have, such as",
+  "\"supposition\", or null) and arrows (input roles → output role, and the roles it discharges). Use the IDs",
+  "in `schemeMatches` of catdoc_argue_check.",
+].join("\n");
+
+async function schemes(): Promise<ToolResult> {
+  try {
+    return createToolResult({ schemes: await listSchemes() });
+  } catch (error) {
+    return createErrorResult((error as Error).message);
+  }
+}
+
 export function registerArgueTools(server: McpServer, _context: ToolContext): void {
   server.tool(
     "catdoc_argue_check",
@@ -68,4 +99,6 @@ export function registerArgueTools(server: McpServer, _context: ToolContext): vo
     },
     async (params) => check(params.argument)
   );
+
+  server.tool("catdoc_argue_schemes", SCHEMES_DESCRIPTION, {}, async () => schemes());
 }

@@ -13,7 +13,7 @@ import { readFileSync } from "fs";
 import { initProject } from "./application/cli/init";
 import { importDocuments } from "./application/cli/import";
 import { formatReport, validateProject } from "./application/cli/validate";
-import { argueFile, formatArgueReport } from "./application/cli/argue";
+import { argueFile, argueSchemes, formatArgueReport, formatSchemes } from "./application/cli/argue";
 import { searchObjects } from "./application/cli/search";
 import { tracePath, traceDomainPath } from "./application/cli/trace";
 import { listObjects, listMorphisms, listCategories } from "./application/cli/list";
@@ -111,15 +111,29 @@ program
 
 // Argue command
 program
-  .command("argue <file>")
-  .description("Check the logical structure of a document's argument (claims, supports, objections, replies) written as JSON")
+  .command("argue [file]")
+  .description(
+    "Check the logical structure of a document's argument (claims, supports, objections, replies, scheme matches) written as JSON"
+  )
   .option("--json", "Print catdoc-argue's report as JSON")
+  .option("--schemes", "List the argument schemes (reductio, comparison, ...) instead of checking a file")
   // A usage error is "could not check", exit 2, not 1 ("errors in the input"). --help keeps exit code 0.
   .exitOverride((error) => process.exit(error.exitCode === 0 ? 0 : 2))
-  .action(async (file: string, options) => {
+  .action(async (file: string | undefined, options) => {
     try {
+      if (options.schemes) {
+        const schemes = await argueSchemes();
+        console.log(options.json ? JSON.stringify({ schemes }) : formatSchemes(schemes));
+        process.exit(0);
+      }
+      if (file === undefined) {
+        console.error("Error: give a file to check, or --schemes");
+        process.exit(2);
+      }
       const report = await argueFile(file);
-      console.log(options.json ? JSON.stringify(report) : formatArgueReport(report));
+      const hasMatches = (report.schemeMatches ?? []).length > 0;
+      const schemes = options.json || !hasMatches ? [] : await argueSchemes();
+      console.log(options.json ? JSON.stringify(report) : formatArgueReport(report, schemes));
 
       // 0: checked (gaps found or not), 1: the input has errors
       process.exit(report.errors.length === 0 ? 0 : 1);

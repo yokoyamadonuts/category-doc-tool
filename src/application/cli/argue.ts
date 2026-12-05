@@ -7,8 +7,21 @@
 
 import { readFile } from "fs/promises";
 
-import { runArgue } from "../../infrastructure/argue/runArgue";
-import { ArgueError, type ArgueFindings, type ArgueReport, type ArgueTree } from "../../infrastructure/argue/types";
+import { listSchemes, runArgue } from "../../infrastructure/argue/runArgue";
+import {
+  ArgueError,
+  type ArgueFindings,
+  type ArgueReport,
+  type ArgueTree,
+  type Scheme,
+  type SchemeArrow,
+  type SchemeMatchResult,
+} from "../../infrastructure/argue/types";
+
+/** The argument schemes built into catdoc-argue. Throws ArgueError when they cannot be listed. */
+export async function argueSchemes(): Promise<Scheme[]> {
+  return listSchemes();
+}
 
 /**
  * Reads the argument from a JSON file and checks it.
@@ -66,14 +79,60 @@ function proposalLines(withProposals: NonNullable<ArgueReport["withProposals"]>)
   ];
 }
 
+function matchLines(match: SchemeMatchResult, names: Map<string, string>): string[] {
+  const name = names.get(match.scheme);
+  const status = match.valid ? "" : `、誤り ${match.errors.length}`;
+  return [
+    `  ${match.id}: ${name === undefined ? match.scheme : `${name}(${match.scheme})`}${status}`,
+    `    欠けている役割: ${list(match.missingRoles)}`,
+    `    欠けている射: ${list(match.missingArrows)}`,
+    `    提案を使う射: ${list(match.proposedArrows)}`,
+    ...match.errors.map((e) => `    誤り: ${e}`),
+  ];
+}
+
+function schemeMatchLines(matches: SchemeMatchResult[], schemes: Scheme[]): string[] {
+  const names = new Map(schemes.map((s) => [s.id, s.name]));
+  return ["論証の型との照らし合わせ", ...matches.flatMap((m) => matchLines(m, names))];
+}
+
 /**
  * The report as text for people. With errors, only the errors (one per line);
- * otherwise the findings for the document alone, then with the AI's proposals.
+ * otherwise the findings for the document alone, then with the AI's proposals,
+ * then (when the argument has scheme matches) the matches against argument schemes.
+ * `schemes` gives the names of the schemes; without it, a scheme is shown by its ID.
  * This is a check of structure only: it says nothing about whether an inference is valid.
  */
-export function formatArgueReport(report: ArgueReport): string {
+export function formatArgueReport(report: ArgueReport, schemes: Scheme[] = []): string {
   if (report.errors.length > 0 || report.document === null || report.withProposals === null) {
     return [`入力の誤り(${report.errors.length})`, ...report.errors.map((e) => `  ${e}`)].join("\n");
   }
-  return [...documentLines(report.document), "", ...proposalLines(report.withProposals)].join("\n");
+  const matches = report.schemeMatches ?? [];
+  return [
+    ...documentLines(report.document),
+    "",
+    ...proposalLines(report.withProposals),
+    ...(matches.length === 0 ? [] : ["", ...schemeMatchLines(matches, schemes)]),
+  ].join("\n");
+}
+
+function formatArrow(arrow: SchemeArrow): string {
+  const discharges = arrow.discharges.length === 0 ? "" : ` / ${arrow.discharges.join(", ")}`;
+  return `${arrow.id}: ${arrow.premises.join(", ")} → ${arrow.conclusion}${discharges}(${arrow.label})`;
+}
+
+/** The argument schemes as text for people: name, description, roles and arrows of each. */
+export function formatSchemes(schemes: Scheme[]): string {
+  return schemes
+    .map((s) =>
+      [
+        `${s.name}(${s.id})`,
+        `  ${s.description}`,
+        "  役割:",
+        ...s.roles.map((r) => `    ${r.id}${r.role === null ? "" : `[${r.role}]`}: ${r.label}`),
+        "  射:",
+        ...s.arrows.map((a) => `    ${formatArrow(a)}`),
+      ].join("\n")
+    )
+    .join("\n\n");
 }

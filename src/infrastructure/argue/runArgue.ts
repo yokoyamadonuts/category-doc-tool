@@ -6,7 +6,7 @@
 
 import { runNativeJson } from "../native/runNative";
 import { locateArgue } from "./locate";
-import { ArgueError, type ArgueReport } from "./types";
+import { ArgueError, type ArgueReport, type Scheme } from "./types";
 
 const DEFAULT_TIMEOUT_MS = 10000;
 
@@ -18,17 +18,26 @@ export type RunArgueOptions = {
 };
 
 export async function runArgue(argument: unknown, options: RunArgueOptions = {}): Promise<ArgueReport> {
+  return (await run(argument, options)) as ArgueReport;
+}
+
+/** The argument schemes built into catdoc-argue, in its order (`{"request":"schemes"}`). */
+export async function listSchemes(options: RunArgueOptions = {}): Promise<Scheme[]> {
+  const result = (await run({ request: "schemes" }, options)) as { schemes: Scheme[] };
+  return result.schemes;
+}
+
+async function run(request: unknown, options: RunArgueOptions): Promise<unknown> {
   const path = options.path ?? locateArgue();
   const timeoutMs = options.timeoutMs ?? timeoutFromEnv(process.env);
-  const input = new TextEncoder().encode(JSON.stringify(argument) ?? "");
+  const input = new TextEncoder().encode(JSON.stringify(request) ?? "");
 
-  const report = await runNativeJson(input, {
+  return runNativeJson(input, {
     name: "catdoc-argue",
     path,
     timeoutMs,
     errorClass: ArgueError,
   });
-  return report as ArgueReport;
 }
 
 function timeoutFromEnv(env: NodeJS.ProcessEnv): number {

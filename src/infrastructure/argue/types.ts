@@ -17,7 +17,42 @@ export type ArgueFindings = {
 /** A tree of supports: a leaf is a claim, a node is a support whose children follow its premises. */
 export type ArgueTree = { claim: string } | { support: string; from: ArgueTree[] };
 
-/** The result of checking an argument. `document` and `withProposals` are null when `errors` is not empty. */
+/** The role of a claim in an argument. */
+export type ClaimRole = "premise" | "conclusion" | "intermediate" | "supposition";
+
+/** A role of an argument scheme. `role` is the role the matched claim must have, if any. */
+export type SchemeRole = { id: string; label: string; role: ClaimRole | null };
+
+/** An arrow of an argument scheme: its input roles → its output role, discharging `discharges`. */
+export type SchemeArrow = {
+  id: string;
+  label: string;
+  premises: string[];
+  conclusion: string;
+  discharges: string[];
+};
+
+/** An argument scheme (reductio, comparison, ...): a small multicategory of roles and arrows. */
+export type Scheme = { id: string; name: string; description: string; roles: SchemeRole[]; arrows: SchemeArrow[] };
+
+/**
+ * The result of one match of a scheme against the argument. `valid` is true when `errors` is empty;
+ * missing roles and arrows are findings, not errors.
+ */
+export type SchemeMatchResult = {
+  id: string;
+  scheme: string;
+  valid: boolean;
+  errors: string[];
+  missingRoles: string[];
+  missingArrows: string[];
+  proposedArrows: string[];
+};
+
+/**
+ * The result of checking an argument. `document`, `withProposals` and `schemeMatches` are null
+ * when `errors` is not empty.
+ */
 export type ArgueReport = {
   errors: string[];
   document:
@@ -32,6 +67,7 @@ export type ArgueReport = {
         alternativesAtLimit: boolean;
       })
     | null;
+  schemeMatches: SchemeMatchResult[] | null;
 };
 
 /**

@@ -3,10 +3,19 @@
  */
 import { describe, expect, it } from "bun:test";
 import { join } from "path";
-import { argueFile, formatArgueReport } from "../../../src/application/cli/argue";
-import type { ArgueReport } from "../../../src/infrastructure/argue/types";
+import { argueFile, argueSchemes, formatArgueReport, formatSchemes } from "../../../src/application/cli/argue";
+import type { ArgueReport, Scheme } from "../../../src/infrastructure/argue/types";
 
-const seededGaps = join(import.meta.dir, "..", "..", "..", "vendor", "catdoc-argue", "cases", "seeded-gaps");
+const casesDir = join(import.meta.dir, "..", "..", "..", "vendor", "catdoc-argue", "cases");
+const seededGaps = join(casesDir, "seeded-gaps");
+
+async function readReport(name: string): Promise<ArgueReport> {
+  return (await Bun.file(join(casesDir, name, "expected.json")).json()) as ArgueReport;
+}
+
+async function readSchemes(): Promise<Scheme[]> {
+  return ((await Bun.file(join(casesDir, "schemes-catalog", "expected.json")).json()) as { schemes: Scheme[] }).schemes;
+}
 
 const HEADINGS = [
   "根拠のない主張",
@@ -48,6 +57,7 @@ describe("formatArgueReport", () => {
       errors: ["Claim 'c1' is defined more than once", "Support 's1' has no premises"],
       document: null,
       withProposals: null,
+      schemeMatches: null,
     };
 
     const text = formatArgueReport(report);
@@ -55,5 +65,49 @@ describe("formatArgueReport", () => {
     expect(text).toContain("Claim 'c1' is defined more than once\n");
     expect(text).toContain("Support 's1' has no premises");
     for (const heading of HEADINGS) expect(text).not.toContain(heading);
+    expect(text).not.toContain("論証の型との照らし合わせ");
+  });
+
+  it("型との対応がなければ、照らし合わせの節を出さない", async () => {
+    expect(formatArgueReport(await readReport("seeded-gaps"))).not.toContain("論証の型との照らし合わせ");
+  });
+
+  it("reductio-implicit-assumption の報告は、最後の照らし合わせの節に欠けている役割と射を書く", async () => {
+    const text = formatArgueReport(await readReport("reductio-implicit-assumption"), await readSchemes());
+    const start = text.indexOf("論証の型との照らし合わせ");
+    const section = text.slice(start);
+
+    expect(start).toBeGreaterThan(text.indexOf("提案を使う別の経路"));
+    expect(section).toContain("帰謬法");
+    expect(section).toContain("assumption");
+    expect(section).toContain("derive");
+  });
+
+  it("型の一覧を渡さなければ、型を ID で書く", async () => {
+    const text = formatArgueReport(await readReport("reductio-implicit-assumption"));
+
+    expect(text).toContain("m1: reductio");
+  });
+
+  it("argueSchemes が catdoc-argue の型の一覧を返す", async () => {
+    expect(await argueSchemes()).toEqual(await readSchemes());
+  });
+
+  it("照らし合わせの誤りを書く", async () => {
+    const text = formatArgueReport(await readReport("scheme-wrong-root"));
+
+    expect(text).toContain("Arrow 'derive' of match 'm1' ends at 'bot', expected 'notA'");
+  });
+});
+
+describe("formatSchemes", () => {
+  it("7つの型の名前と、役割と射の ID を書く", async () => {
+    const text = formatSchemes(await readSchemes());
+
+    for (const name of ["帰謬法", "場合分け", "反例による反駁", "因果の主張", "最善の説明への推論", "類推", "比較による選択"]) {
+      expect(text).toContain(name);
+    }
+    expect(text).toContain("assumption");
+    expect(text).toContain("conclude");
   });
 });

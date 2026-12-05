@@ -52,6 +52,29 @@ describe("catdoc_argue_check", () => {
     expect(JSON.parse(result.text)).toEqual(readCase("seeded-gaps", "expected.json"));
   });
 
+  it("型との対応を含む論証の報告が expected.json と同じ内容", async () => {
+    const result = await call(readCase("adr-comparison", "input.json"));
+
+    expect(result.isError).toBeUndefined();
+    expect(JSON.parse(result.text)).toEqual(readCase("adr-comparison", "expected.json"));
+  });
+
+  it("説明文に schemeMatches の書き方と catdoc_argue_schemes がある", async () => {
+    const { tools } = await client.listTools();
+    const description = tools.find((t) => t.name === "catdoc_argue_check")?.description ?? "";
+
+    expect(description).toContain("schemeMatches");
+    expect(description).toContain("catdoc_argue_schemes");
+  });
+
+  it("catdoc_argue_schemes が7つの型を返す", async () => {
+    const result = await client.callTool({ name: "catdoc_argue_schemes", arguments: {} });
+    const content = result.content as { type: string; text: string }[];
+
+    expect(result.isError).toBeUndefined();
+    expect(JSON.parse(content[0]!.text)).toEqual(readCase("schemes-catalog", "expected.json"));
+  });
+
   it("入力の誤りは報告の errors として返る", async () => {
     const result = await call(readCase("document-uses-proposal", "input.json"));
 

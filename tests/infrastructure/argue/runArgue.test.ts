@@ -4,8 +4,8 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
-import { runArgue } from "../../../src/infrastructure/argue/runArgue";
-import { ArgueError } from "../../../src/infrastructure/argue/types";
+import { listSchemes, runArgue } from "../../../src/infrastructure/argue/runArgue";
+import { ArgueError, type Scheme } from "../../../src/infrastructure/argue/types";
 
 const casesDir = join(import.meta.dir, "..", "..", "..", "vendor", "catdoc-argue", "cases");
 
@@ -69,6 +69,27 @@ describe("runArgue", () => {
     const report = await runArgue(readCase("seeded-gaps", "input.json"));
 
     expect(report).toEqual(readCase("seeded-gaps", "expected.json") as typeof report);
+  });
+
+  it("reductio-implicit-assumption の報告が expected.json と同じ", async () => {
+    const report = await runArgue(readCase("reductio-implicit-assumption", "input.json"));
+
+    expect(report).toEqual(readCase("reductio-implicit-assumption", "expected.json") as typeof report);
+  });
+
+  it("listSchemes が組み込みの7つの型を返す", async () => {
+    const schemes = await listSchemes();
+
+    expect(schemes.map((s) => s.id)).toEqual([
+      "reductio",
+      "cases",
+      "counterexample",
+      "causal",
+      "abduction",
+      "analogy",
+      "comparison",
+    ]);
+    expect(schemes).toEqual((readCase("schemes-catalog", "expected.json") as { schemes: Scheme[] }).schemes);
   });
 
   it("読めない入力は ArgueError", async () => {
