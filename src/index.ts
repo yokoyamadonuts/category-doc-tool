@@ -13,6 +13,7 @@ import { readFileSync } from "fs";
 import { initProject } from "./application/cli/init";
 import { importDocuments } from "./application/cli/import";
 import { formatReport, validateProject } from "./application/cli/validate";
+import { argueFile, formatArgueReport } from "./application/cli/argue";
 import { searchObjects } from "./application/cli/search";
 import { tracePath, traceDomainPath } from "./application/cli/trace";
 import { listObjects, listMorphisms, listCategories } from "./application/cli/list";
@@ -103,6 +104,27 @@ program
       process.exit(report.valid ? 0 : 1);
     } catch (error) {
       // 2: could not validate (unreadable config, verifier failure)
+      console.error("Error:", error instanceof Error ? error.message : error);
+      process.exit(2);
+    }
+  });
+
+// Argue command
+program
+  .command("argue <file>")
+  .description("Check the structure of an argument (claims, supports, objections, replies) written as JSON")
+  .option("--json", "Print catdoc-argue's report as JSON")
+  // A usage error is "could not check", exit 2, not 1 ("errors in the input"). --help keeps exit code 0.
+  .exitOverride((error) => process.exit(error.exitCode === 0 ? 0 : 2))
+  .action(async (file: string, options) => {
+    try {
+      const report = await argueFile(file);
+      console.log(options.json ? JSON.stringify(report) : formatArgueReport(report));
+
+      // 0: checked (gaps found or not), 1: the input has errors
+      process.exit(report.errors.length === 0 ? 0 : 1);
+    } catch (error) {
+      // 2: could not check (unreadable file, catdoc-argue failure)
       console.error("Error:", error instanceof Error ? error.message : error);
       process.exit(2);
     }
