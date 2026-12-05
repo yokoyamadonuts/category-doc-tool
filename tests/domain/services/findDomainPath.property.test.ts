@@ -99,6 +99,7 @@ type Features = {
   natTransSingleton: boolean;
   noResult: boolean;
   reaches: boolean;
+  multiStep: boolean;
 };
 
 function featuresOf(example: DomainPathCase): Features {
@@ -134,6 +135,7 @@ function featuresOf(example: DomainPathCase): Features {
     natTransSingleton: paths.some((p) => !functorOnly(p)),
     noResult: paths.length === 0,
     reaches: paths.some((p) => p.steps.length > 0 && functorOnly(p)),
+    multiStep: paths.some((p) => p.steps.length >= 2 && functorOnly(p)),
   };
 }
 
@@ -153,8 +155,11 @@ describe("domainPathCase generator", () => {
       share((f) => f.reaches),
     ]) {
       expect(value).toBeGreaterThanOrEqual(0.1);
-      expect(value).toBeLessThanOrEqual(0.9);
+      expect(value).toBeLessThanOrEqual(0.95);
     }
+    // Paths of two or more functor steps are rarer, but must occur.
+    expect(share((f) => f.multiStep)).toBeGreaterThanOrEqual(0.06);
+    expect(share((f) => f.multiStep)).toBeLessThanOrEqual(0.6);
   });
 
   it("makes 2 to 4 categories with distinct object ids, up to 12 in all, and valid entities", () => {
@@ -288,6 +293,43 @@ const functor = (id: string, from: string, to: string, objectMapping: Record<str
 });
 
 describe("findDomainPath pinned behaviour", () => {
+  it("follows at most 10 functor steps (D3): a target first reached at step 10 is found, at step 11 it is not", () => {
+    // Self-functor S moves A's o0 -> o1 -> ... -> o10 (o_i is at step i). E leaves A for T:
+    // from o9 (step 9) to "t10" in 10 steps, from o10 (step 10, never expanded) to "t11".
+    const objects = Array.from({ length: 11 }, (_, i) => `o${i}`);
+    const chain = Object.fromEntries(objects.slice(0, 10).map((o, i) => [o, objects[i + 1]]));
+    const config: CategoryConfig = {
+      categories: [category("A", objects), category("T", ["t10", "t11"])],
+      functors: [functor("S", "A", "A", chain), functor("E", "A", "T", { o9: "t10", o10: "t11" })],
+      naturalTransformations: [],
+    };
+    const { paths, functors } = run({ config, sourceObject: "o0", targetCategory: "T" });
+    expect(paths.length).toBe(1);
+    expect(paths[0].resultObject).toBe("t10");
+    expect(paths[0].steps.length).toBe(10);
+    expect(paths[0].steps.slice(0, 9).every((step) => step === functors[0])).toBe(true);
+    expect(paths[0].steps[9]).toBe(functors[1]);
+    // One step shorter: o1 reaches t10 in 9 steps and t11 in 10, and both are found.
+    const shorter = run({ config, sourceObject: "o1", targetCategory: "T" }).paths;
+    expect(shorter.map((p) => [p.resultObject, p.steps.length])).toEqual([
+      ["t10", 9],
+      ["t11", 10],
+    ]);
+  });
+
+  it("merges states whose '<category>:<object>' keys are equal, so a result can go missing (K8)", () => {
+    // Category "a:b" with object "c" and category "a" with object "b:c" both give the key
+    // "a:b:c". The start state (a:b, c) is visited first, so F's image, the state (a, b:c),
+    // counts as visited and is skipped. By the rules (D2) "b:c" in "a" should be a result;
+    // today the answer is empty. Reported, not fixed; the generator keeps ":" out of category ids.
+    const config: CategoryConfig = {
+      categories: [category("a:b", ["c"]), category("a", ["b:c"])],
+      functors: [functor("F", "a:b", "a", { c: "b:c" })],
+      naturalTransformations: [],
+    };
+    expect(run({ config, sourceObject: "c", targetCategory: "a" }).paths).toEqual([]);
+  });
+
   it("starts from the first category that holds the source object (D1)", () => {
     const config: CategoryConfig = {
       categories: [category("A", ["x"]), category("B", ["x", "y"]), category("C", ["z"])],

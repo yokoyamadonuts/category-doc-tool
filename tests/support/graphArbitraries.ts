@@ -140,8 +140,8 @@ export function domainPathCase(): fc.Arbitrary<DomainPathCase> {
     )
     .chain(({ ids, objectIds, objectsOf }) => {
       const categoryOf = (index: number) => objectsOf[index];
-      const functor = (index: number): fc.Arbitrary<FunctorConfig> =>
-        fc.tuple(endpoint(ids), endpoint(ids)).chain(([sourceCategory, targetCategory]) => {
+      const functor = (index: number, sourceCategory: string, targetCategory: string): fc.Arbitrary<FunctorConfig> =>
+        fc.constant(null).chain(() => {
           const sourceObjects = ids.includes(sourceCategory) ? categoryOf(ids.indexOf(sourceCategory)) : objectIds;
           const targetObjects = ids.includes(targetCategory) ? categoryOf(ids.indexOf(targetCategory)) : objectIds;
           const image = fc.oneof(
@@ -149,7 +149,13 @@ export function domainPathCase(): fc.Arbitrary<DomainPathCase> {
             { weight: 2, arbitrary: fc.constantFrom(...objectIds) },
             { weight: 1, arbitrary: foreignTo(objectIds) }
           );
-          return fc.subarray(sourceObjects, { minLength: Math.ceil(sourceObjects.length / 2) }).chain((keys) =>
+          // Often every object of the source category is a key, so that an image in the target
+          // category usually has a functor of its own to go on with (longer paths).
+          const keySets = fc.oneof(
+            { weight: 1, arbitrary: fc.subarray(sourceObjects, { minLength: Math.ceil(sourceObjects.length / 2) }) },
+            { weight: 1, arbitrary: fc.constant([...sourceObjects]) }
+          );
+          return keySets.chain((keys) =>
             fc.array(image, { minLength: keys.length, maxLength: keys.length }).map((values) => ({
               id: `F${index}`,
               name: `F${index}`,
@@ -160,8 +166,14 @@ export function domainPathCase(): fc.Arbitrary<DomainPathCase> {
             }))
           );
         });
-      const naturalTransformation = (index: number): fc.Arbitrary<NaturalTransformationConfig> =>
-        fc.uniqueArray(endpoint(objectIds), { maxLength: 4 }).chain((keys) =>
+      const naturalTransformation = (index: number, source: string): fc.Arbitrary<NaturalTransformationConfig> =>
+        fc
+          .tuple(
+            fc.uniqueArray(endpoint(objectIds), { maxLength: 4 }),
+            fc.boolean() // about half of them start at the source object
+          )
+          .map(([keys, withSource]) => (withSource && !keys.includes(source) ? [...keys, source] : keys))
+          .chain((keys) =>
           fc.array(identifier, { minLength: keys.length, maxLength: keys.length }).map((values) => ({
             id: `N${index}`,
             name: `N${index}`,
@@ -170,21 +182,34 @@ export function domainPathCase(): fc.Arbitrary<DomainPathCase> {
             components: zipRecord(keys, values),
           }))
         );
-      return fc
+      // Mostly 3 to 6 functors, so that there are chains.
+      const functorCount = fc.oneof(
+        { weight: 1, arbitrary: fc.integer({ min: 0, max: MAX_FUNCTORS }) },
+        { weight: 2, arbitrary: fc.integer({ min: 3, max: MAX_FUNCTORS }) }
+      );
+      return endpoint(objectIds).chain((sourceObject) => {
+        const home = ids[objectsOf.findIndex((objects) => objects.includes(sourceObject))];
+        // A functor starts in the source object's category about half the time.
+        const startCategory = home === undefined ? endpoint(ids) : fc.oneof(endpoint(ids), fc.constant(home));
+        return fc
         .tuple(
-          fc
-            .integer({ min: 0, max: MAX_FUNCTORS })
-            .chain((count) => fc.tuple(...Array.from({ length: count }, (_, index) => functor(index)))),
+          functorCount
+            .chain((count) => fc.array(fc.tuple(startCategory, endpoint(ids), fc.boolean()), { minLength: count, maxLength: count }))
+            // Often a functor starts where the one before it ended, which makes chains.
+            .map((ends) => ends.map(([from, to, chained], index) => [chained && index > 0 ? ends[index - 1][1] : from, to] as const))
+            .chain((ends) => fc.tuple(...ends.map(([from, to], index) => functor(index, from, to)))),
           fc
             .integer({ min: 0, max: MAX_NAT_TRANSFORMATIONS })
-            .chain((count) => fc.tuple(...Array.from({ length: count }, (_, index) => naturalTransformation(index)))),
-          endpoint(objectIds)
+            .chain((count) => fc.tuple(...Array.from({ length: count }, (_, index) => naturalTransformation(index, sourceObject)))),
         )
-        .chain(([functors, naturalTransformations, sourceObject]) => {
-          const home = ids[objectsOf.findIndex((objects) => objects.includes(sourceObject))];
+        .chain(([functors, naturalTransformations]) => {
           const targetCategory = fc.oneof(
             { weight: 3, arbitrary: fc.constant(home ?? ids[0]) },
             { weight: 5, arbitrary: fc.constantFrom(...ids) },
+            // Where a functor ends, so that some functor path reaches it.
+            { weight: functors.length > 0 ? 4 : 0, arbitrary: fc.constantFrom(...functors.map((f) => f.targetCategory), ids[0]) },
+            // The end of the last functor, which a chain of functors may reach.
+            { weight: functors.length > 0 ? 4 : 0, arbitrary: fc.constant(functors[functors.length - 1]?.targetCategory ?? ids[0]) },
             { weight: 1, arbitrary: foreignTo(ids) }
           );
           return targetCategory.map((target) => ({
@@ -203,5 +228,6 @@ export function domainPathCase(): fc.Arbitrary<DomainPathCase> {
             targetCategory: target,
           }));
         });
+      });
     });
 }
