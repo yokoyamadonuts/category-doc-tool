@@ -65,6 +65,14 @@ export type DerivationResult = {
 };
 
 /**
+ * The route summary of one conclusion of the document. `reached`: the document alone reaches it.
+ * `singleRoute`: it is reached and every intermediate claim on a route to it is a chokepoint.
+ * `blockedBy`: when it is not reached, the claims relevant to it that are neither premises nor suppositions
+ * and that no support of the document concludes (empty when reached).
+ */
+export type ArgueRoute = { conclusion: string; reached: boolean; singleRoute: boolean; blockedBy: string[] };
+
+/**
  * The result of checking an argument. `document`, `withProposals`, `schemeMatches` and `derivations`
  * are null when `errors` is not empty.
  */
@@ -74,6 +82,8 @@ export type ArgueReport = {
     | (ArgueFindings & {
         unnecessaryPremises: { conclusion: string; premise: string }[];
         chokepoints: { conclusion: string; claim: string }[];
+        routes: ArgueRoute[];
+        unusedClaims: string[];
       })
     | null;
   withProposals:

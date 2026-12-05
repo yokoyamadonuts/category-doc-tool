@@ -12,6 +12,7 @@ import {
   ArgueError,
   type ArgueFindings,
   type ArgueReport,
+  type ArgueRoute,
   type ArgueTree,
   type DerivationResult,
   type Scheme,
@@ -58,12 +59,43 @@ function commonLines(findings: ArgueFindings): string[] {
   ];
 }
 
-function documentLines(document: NonNullable<ArgueReport["document"]>): string[] {
+type DocumentFindings = NonNullable<ArgueReport["document"]>;
+
+function routeLine(route: ArgueRoute): string {
+  if (route.reached) return `    ${route.conclusion}: 届く`;
+  const reason =
+    route.blockedBy.length === 0
+      ? "道をふさいでいる主張はない。仮定の解消か循環を確かめる"
+      : `道をふさいでいる主張: ${route.blockedBy.join(", ")}`;
+  return `    ${route.conclusion}: 届かない(${reason})`;
+}
+
+/** The conclusions' routes, one line each. */
+function routeLines(routes: ArgueRoute[]): string[] {
+  return routes.length === 0 ? [`  経路: ${NONE}`] : ["  経路:", ...routes.map(routeLine)];
+}
+
+/**
+ * Chokepoints. For a conclusion with a single route (catdoc-argue's `singleRoute`), one item says so
+ * with the number of its chokepoints, instead of listing them.
+ */
+function chokepointItems(document: DocumentFindings): string[] {
+  const single = document.routes.filter((r) => r.singleRoute).map((r) => r.conclusion);
+  const count = (c: string) => document.chokepoints.filter((x) => x.conclusion === c).length;
+  return [
+    ...single.map((c) => `${c}: 経路は1本(中間の主張 ${count(c)} 個をすべて通る)`),
+    ...document.chokepoints.filter((x) => !single.includes(x.conclusion)).map((x) => `${x.claim}(結論 ${x.conclusion})`),
+  ];
+}
+
+function documentLines(document: DocumentFindings): string[] {
   return [
     "資料に書かれたものだけ",
+    ...routeLines(document.routes),
     ...commonLines(document),
     `  要らない前提: ${list(document.unnecessaryPremises.map((u) => `${u.premise}(結論 ${u.conclusion})`))}`,
-    `  すべての経路が通る主張: ${list(document.chokepoints.map((c) => `${c.claim}(結論 ${c.conclusion})`))}`,
+    `  どこにも使われない主張: ${list(document.unusedClaims)}`,
+    `  すべての経路が通る主張: ${list(chokepointItems(document))}`,
     `  届く結論: ${list(document.reached)}`,
   ];
 }
@@ -121,7 +153,7 @@ function derivationSectionLines(derivations: DerivationResult[]): string[] {
 
 /**
  * The report as text for people. With errors, only the errors (one per line);
- * otherwise the findings for the document alone, then with the AI's proposals,
+ * otherwise the findings for the document alone (first the route of each conclusion), then with the AI's proposals,
  * then (when the argument has scheme matches) the matches against argument schemes,
  * then (when some support has a derivation) the check of the derivations.
  * `schemes` gives the names of the schemes; without it, a scheme is shown by its ID.

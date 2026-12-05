@@ -83,6 +83,12 @@ describe("runArgue", () => {
     expect(report).toEqual(readCase("modal-plantinga-s4", "expected.json") as typeof report);
   });
 
+  it("route-blocked の報告が expected.json と同じ", async () => {
+    const report = await runArgue(readCase("route-blocked", "input.json"));
+
+    expect(report).toEqual(readCase("route-blocked", "expected.json") as typeof report);
+  });
+
   it("listSchemes が組み込みの7つの型を返す", async () => {
     const schemes = await listSchemes();
 
