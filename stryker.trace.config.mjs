@@ -45,7 +45,12 @@ export default {
   reporters: ["clear-text", "progress", "html", "json"],
   htmlReporter: { fileName: "reports/mutation-trace/mutation.html" },
   jsonReporter: { fileName: "reports/mutation-trace/mutation.json" },
-  // Survivors are all equivalent (see the Task 4 report); break sits a little below the measured score.
+  // The 21 survivors are all equivalent mutants; break sits a little below the measured score.
+  //   cli/trace.ts: L133 sort x3 (input already sorted), L157 dead `_categoryMap`,
+  //     L214/L222/L225 nat-trans branch unreachable (K1/R2).
+  //   TraversalService.ts: L44 x2 (source===target guard: BFS/DFS return [] anyway), L57/L84/L127/L148 junk
+  //     adjacency default or entry, L61/L130 self-loop filter (target already visited), L79 x2/L86 redundant
+  //     visited checks, L288 x3 (paths already inserted in non-decreasing order).
   // The sort equivalents rely on the engine's stable sort keeping already-sorted arrays in order.
   thresholds: { high: 95, low: 90, break: 90 },
 };

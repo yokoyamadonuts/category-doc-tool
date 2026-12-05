@@ -205,7 +205,7 @@ describe("tracePath properties", () => {
         expect(result.shortestPath).toBe(result.paths[0]);
         expect(result.shortestPathLength).toBe(fewest);
         expect(result.shortestPath?.length).toBe(fewest);
-        // And that is the oracle's shortest distance, when the search is not cut by maxDepth.
+        // found implies the shortest path is within maxDepth, so it equals the oracle's distance.
         const distance = shortestDistance(category, example.source, example.target);
         expect(distance).toBe(fewest);
       }),
@@ -254,7 +254,8 @@ function runTraceDomainPath({ config, sourceObject, targetCategory }: DomainPath
   return {
     functors,
     result: traceDomainPath(sourceObject, targetCategory, categories, functors, naturalTransformations),
-    delegated: findDomainPath(sourceObject, targetCategory, categories, functors, naturalTransformations),
+    categories,
+    naturalTransformations,
   };
 }
 
@@ -364,7 +365,8 @@ describe("traceDomainPath properties", () => {
   it("the paths are findDomainPath's results with each step reduced to type, id and name (R3)", async () => {
     await assertProperty(
       fc.property(domainPathCase(), (example) => {
-        const { result, delegated, functors } = runTraceDomainPath(example);
+        const { result, functors, categories, naturalTransformations } = runTraceDomainPath(example);
+        const delegated = findDomainPath(example.sourceObject, example.targetCategory, categories, functors, naturalTransformations);
         const home = homeOf(example.config, example.sourceObject);
         if (home === undefined || home === example.targetCategory) return;
         expect(result.paths).toEqual(

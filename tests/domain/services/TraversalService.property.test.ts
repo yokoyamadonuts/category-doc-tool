@@ -8,9 +8,8 @@
  */
 import { describe, expect, it } from "bun:test";
 import fc from "fast-check";
-import type { Category } from "../../../src/domain/entities/Category";
 import { createCategoryObject } from "../../../src/domain/entities/Object";
-import { createCategory } from "../../../src/domain/entities/Category";
+import { createCategory, type Category } from "../../../src/domain/entities/Category";
 import { createMorphism } from "../../../src/domain/entities/Morphism";
 import { findAllPaths, findPath } from "../../../src/domain/services/TraversalService";
 import { assertProperty, seed } from "../../support/arbitraries";

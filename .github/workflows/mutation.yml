@@ -39,10 +39,11 @@ jobs:
         run: bun run build:verifier
       - run: bun install --frozen-lockfile
       # Fails when the score is below thresholds.break.
-      - run: bun run test:mutation
+      - id: mutation
+        run: bun run test:mutation
       # Also fails below its own thresholds.break; runs even when the main run's score fell short.
       - run: bun run test:mutation:trace
-        if: success() || failure()
+        if: ${{ !cancelled() && (steps.mutation.outcome == 'success' || steps.mutation.outcome == 'failure') }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
