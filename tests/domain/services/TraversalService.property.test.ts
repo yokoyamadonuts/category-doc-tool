@@ -9,7 +9,9 @@
 import { describe, expect, it } from "bun:test";
 import fc from "fast-check";
 import type { Category } from "../../../src/domain/entities/Category";
-import type { Morphism } from "../../../src/domain/entities/Morphism";
+import { createCategoryObject } from "../../../src/domain/entities/Object";
+import { createCategory } from "../../../src/domain/entities/Category";
+import { createMorphism, type Morphism } from "../../../src/domain/entities/Morphism";
 import { findAllPaths, findPath } from "../../../src/domain/services/TraversalService";
 import { assertProperty, seed } from "../../support/arbitraries";
 import { type GraphWithPair, graph, graphWithPair } from "../../support/graphArbitraries";
@@ -156,6 +158,7 @@ describe("graph generator", () => {
       fraction((f) => f.parallel),
     ]) {
       expect(share).toBeGreaterThanOrEqual(0.2);
+      expect(share).toBeLessThanOrEqual(0.95);
     }
     const [reachable, all] = sample.map(reachablePairs).reduce(([r, a], [r2, a2]) => [r + r2, a + a2], [0, 0]);
     expect(reachable / all).toBeGreaterThanOrEqual(0.2);
@@ -236,5 +239,25 @@ describe("findAllPaths properties", () => {
       }),
       200
     );
+  });
+});
+
+describe("default maxDepth", () => {
+  // A chain o0 → o1 → ... → o12 (12 edges): longer than the default depth of 10.
+  const names = Array.from({ length: 13 }, (_, i) => `o${i}`);
+  const chain = createCategory(
+    "chain",
+    "chain",
+    names.map((id) => createCategoryObject(id, id, "pbt")),
+    names.slice(1).map((target, i) => createMorphism(`m${i}`, `m${i}`, names[i], target))
+  );
+
+  it("findAllPaths stops at 10 edges, while findPath has no depth limit", () => {
+    expect(findAllPaths("o0", "o10", chain).map((p) => p.length)).toEqual([10]);
+    expect(findAllPaths("o0", "o11", chain)).toEqual([]);
+    expect(findAllPaths("o0", "o12", chain)).toEqual([]);
+    expect(findPath("o0", "o11", chain).length).toBe(11);
+    expect(findPath("o0", "o12", chain).length).toBe(12);
+    expect(findAllPaths("o0", "o12", chain, 12).map((p) => p.length)).toEqual([12]);
   });
 });
