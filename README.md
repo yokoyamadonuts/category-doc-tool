@@ -463,14 +463,23 @@ bun run build
 | --- | --- | --- | --- |
 | 単体・結合 | 各部品と、CLI・REST API・MCP を通した検証の結果 | `bun test` | 毎回(`bun run ci` に入っている) |
 | PBT | 乱数で作った入力に対して、いつも成り立つはずの性質(下記) | `bun run test:pbt` | 毎回(`bun test` に入っている) |
-| ミューテーション | コードをわざと壊しても、テストが落ちるか | `bun run test:mutation` | 週に1回と手動 |
+| ミューテーション | コードをわざと壊しても、テストが落ちるか。検証の経路と、経路探索・追跡の2つを対象にする | `bun run test:mutation`(検証)、`bun run test:mutation:trace`(経路・追跡) | 週に1回と手動(同じ job で続けて走る) |
 | E2E | `npm pack` で作ったパッケージを入れ、`catdoc` と `catdoc-mcp` が動くか | `bun run test:e2e` | `package` job(Linux x64) |
 
 `catdoc-verify` を呼ぶテストが多いため、先に `bun run build:verifier` が要ります。
 `bun run ci` に入るのは lint、型チェック、`bun test` までで、E2E(ファイル名に `.test` が付かない)とミューテーションは入りません。
 
-- **PBT**(fast-check): YAML から検証器への入力への変換、`catdoc-verify` が返す報告の形、`formatReport`、検証器の探索(`locate`)の4つの性質を確かめます。乱数の種は環境変数 `FC_SEED` で決められ、なければ既定値 20261130 です。失敗すると種と経路が表示され、`FC_SEED=<種> bun run test:pbt` で再現できます。
-- **ミューテーション**(Stryker): 検証の経路(`src/infrastructure/verifier/`、`validate` のCLI・API・MCP、`YamlParser.ts` のスキーマ(射・合成・カテゴリ)と `parseContent`)の変異を作り、テストが落ちるかを見ます。設定は `stryker.config.mjs` で、Node.js 22 以上が要ります。結果は `reports/mutation/mutation.html` に出ます。直近(2026-11-30)の点数は 96.05%(253 個の変異)で、94% を下回ると失敗します(`thresholds.break`)。1回に8コアの Mac で約 7 分かかるため、CI(`.github/workflows/mutation.yml`)では月曜 3:00 JST と、Actions の画面から手で走らせるときだけ動きます。
+- **PBT**(fast-check): YAML から検証器への入力への変換、`catdoc-verify` が返す報告の形、`formatReport`、検証器の探索(`locate`)の性質に加えて、経路探索と追跡の性質を確かめます。乱数の種は環境変数 `FC_SEED` で決められ、なければ既定値 20261130 です。失敗すると種と経路が表示され、`FC_SEED=<種> bun run test:pbt` で再現できます。
+  経路と追跡のテストは、実装を呼ばずに別の方法で答えを作る「オラクル」(`tests/support/pathOracles.ts`)と結果を比べます。
+  - `findPath`(`TraversalService.property.test.ts`): 最短の長さが、素朴な幅優先探索で求めた距離と同じで、返った射が本当に端から端までつながっていること。届かない対では空が返ること。
+  - `findAllPaths`(同上): 返る経路の集まりが、深さの上限までの単純経路をすべて数え上げた結果と同じで、重複がなく、短い順に並ぶこと。
+  - `findDomainPath`(`findDomainPath.property.test.ts`): 関手の対応を(カテゴリ, 対象)の組で幅優先にたどった結果と、返る経路の集まりと段数が同じであること。自然変換は1段だけの経路になること。
+  - `tracePath` と `traceDomainPath`(`trace.property.test.ts`): 関手の対応を順に当てはめて求めた答えと、追跡の結果が同じであること。
+  - 生成器(`tests/support/graphArbitraries.ts`)は、閉路、自己ループ、届かない対象、並行な射、存在しない id を指す射を出します。出す割合も確かめていて、閉路・自己ループ・並行な射は約 4 割から 7 割、届く対は約 30% です。
+- **ミューテーション**(Stryker): 2つの対象があります。結果は `reports/` の下の HTML に出ます。Node.js 22 以上が要ります。
+  - 検証の経路: `src/infrastructure/verifier/`、`validate` のCLI・API・MCP、`YamlParser.ts` のスキーマ(射・合成・カテゴリ)と `parseContent` の変異を作り、テストが落ちるかを見ます。設定は `stryker.config.mjs` で、結果は `reports/mutation/mutation.html` です。直近(2026-11-30)の点数は 96.05%(253 個の変異)で、94% を下回ると失敗します(`thresholds.break`)。1回に8コアの Mac で約 7 分かかります。
+  - 経路探索と追跡: `TraversalService.ts`、`cli/trace.ts`、`mcp/tools/trace.ts` が対象です。設定は `stryker.trace.config.mjs`、コマンドは `bun run test:mutation:trace`、結果は `reports/mutation-trace/mutation.html` です。310 個の変異を作ります。PBT を足す前の点数は 57.42% で、PBT と `catdoc_trace` のテスト(`tests/presentation/mcp/trace.test.ts`)を足して 93.23% になりました。残る 21 個は、挙動が変わらない変異です。90% を下回ると失敗します。1回に約 6 分かかります。
+  CI(`.github/workflows/mutation.yml`)では、月曜 3:00 JST と、Actions の画面から手で走らせるときだけ動きます。同じ job で、検証の経路の次に経路探索と追跡が走ります。前の走りが閾値を割っても、あとの走りは動きます。job の時間切れは 45 分です。
 - **E2E**(`e2e/package.e2e.ts`): 作った `.tgz`(`CATDOC_E2E_TARBALL`、なければその場で `npm pack`)を一時ディレクトリに `bun add` し、入れた `catdoc` と `catdoc-mcp` を子プロセスとして動かします。リポジトリの `src/` は呼びません。依存を npm から取るため、ネットワークが要ります。
   手元で走らせる前に、`native/catdoc-verify-<platform>-<arch>`(このマシンの `process.platform`-`process.arch`)が要ります。`native/` は git に入っておらず、`bun run build:verifier` では埋まりません。ないと、パッケージに検証器が入らず、ほとんどのテストが落ちます(E2E は初めにそう知らせて止まります)。次で用意します(Apple Silicon の Mac の例。Linux x64 なら `darwin-arm64` を `linux-x64` に)。
 
