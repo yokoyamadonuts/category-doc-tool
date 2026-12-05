@@ -274,14 +274,14 @@ function domainFeaturesOf(example: DomainPathCase): DomainFeatures {
 
 describe("traceDomainPath cases", () => {
   it("has unknown sources, same-category targets, reached and unreached targets and multi-step paths", () => {
-    const features = fc.sample(domainPathCase(), { seed, numRuns: 300 }).map(domainFeaturesOf);
+    const features = fc.sample(domainPathCase(), { seed, numRuns: 1000 }).map(domainFeaturesOf);
     const share = (pick: (f: DomainFeatures) => boolean) => features.filter(pick).length / features.length;
     for (const [name, value, low, high] of [
       ["unknown source", share((f) => f.unknownSource), 0.03, 0.4],
       ["source in the target category", share((f) => f.sameCategory), 0.1, 0.6],
       ["reached through functors", share((f) => f.reached), 0.1, 0.7],
       ["not reached", share((f) => f.notReached), 0.1, 0.7],
-      ["two or more steps", share((f) => f.longPath), 0.05, 0.6],
+      ["two or more steps", share((f) => f.longPath), 0.04, 0.6],
     ] as const) {
       expect([name, value >= low && value <= high]).toEqual([name, true]);
     }

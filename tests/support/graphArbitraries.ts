@@ -252,7 +252,7 @@ export type TracePathCase = {
  * The source is mostly an object of the project, sometimes an unknown id. The target is
  * about 1/8 the source itself (more by chance), 1/2 an object of the source's own category (the one the CLI
  * picks: the first that holds the source), the rest an object of the project or an unknown
- * id. Options are the defaults, findAll false, findAll true, or findAll with a maxDepth of -1 to 6 or 10.
+ * id. Options are the defaults, findAll false, a maxDepth without findAll, findAll true, or findAll with a maxDepth of -1 to 6 or 10.
  */
 export function tracePathCase(): fc.Arbitrary<TracePathCase> {
   return fc
@@ -289,6 +289,7 @@ export function tracePathCase(): fc.Arbitrary<TracePathCase> {
             options: fc.oneof(
               { weight: 2, arbitrary: fc.constant({}) },
               { weight: 2, arbitrary: fc.constant({ findAll: false }) },
+              { weight: 1, arbitrary: fc.record({ maxDepth: fc.integer({ min: -1, max: 6 }) }) },
               { weight: 2, arbitrary: fc.constant({ findAll: true }) },
               { weight: 3, arbitrary: fc.record({ findAll: fc.constant(true), maxDepth: fc.integer({ min: -1, max: 6 }) }) },
               { weight: 1, arbitrary: fc.record({ findAll: fc.constant(true), maxDepth: fc.constant(10) }) }
