@@ -476,7 +476,7 @@ bun run build
   - `findDomainPath`(`findDomainPath.property.test.ts`): 関手の対応を(カテゴリ, 対象)の組で幅優先にたどった結果と、返る経路の集まりと段数が同じであること。自然変換は1段だけの経路になること。
   - `tracePath`(`trace.property.test.ts`): 1つのカテゴリの中で、最短の長さがオラクルの最短距離(幅優先)と、経路の集まりが単純経路の数え上げと同じであること。始点と終点が同じときは、最初の自己ループか空の経路になること。
   - `traceDomainPath`(同上): 関手の対応を順に当てはめて求めた答えと、追跡の結果が同じであること。
-  - 生成器(`tests/support/graphArbitraries.ts`)は、閉路、自己ループ、届かない対象、平行な射、存在しない id を指す射を出します。出す割合も確かめていて、閉路と平行な射は約 37%、自己ループは約 68%、届く対は約 30% です。
+  - 生成器(`tests/support/graphArbitraries.ts`)は、閉路、自己ループ、届かない対象、平行な射、存在しない id を指す射を出します。出す割合も確かめていて、閉路は約 37%、平行な射も約 37%、自己ループは約 68%、届く対は約 30% です。
 - **ミューテーション**(Stryker): 2つの対象があります。結果は `reports/` の下の HTML に出ます。Node.js 22 以上が要ります。
   - 検証の経路: `src/infrastructure/verifier/`、`validate` のCLI・API・MCP、`YamlParser.ts` のスキーマ(射・合成・カテゴリ)と `parseContent` の変異を作り、テストが落ちるかを見ます。設定は `stryker.config.mjs` で、結果は `reports/mutation/mutation.html` です。直近(2026-11-30)の点数は 96.05%(253 個の変異)で、94% を下回ると失敗します(`thresholds.break`)。1回に8コアの Mac で約 7 分かかります。
   - 経路探索と追跡: `TraversalService.ts`、`cli/trace.ts`、`mcp/tools/trace.ts` が対象です。設定は `stryker.trace.config.mjs`、コマンドは `bun run test:mutation:trace`、結果は `reports/mutation-trace/mutation.html` です。310 個の変異を作ります。PBT を足す前の点数は 57.42% で、PBT と `catdoc_trace` のテスト(`tests/presentation/mcp/trace.test.ts`)を足して 93.23% になりました。残る 21 個は、挙動が変わらない変異です。90% を下回ると失敗します。1回に8コアの Mac で約 6 分かかります。
