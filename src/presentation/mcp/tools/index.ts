@@ -19,6 +19,7 @@ import { registerFunctorTools } from "./functors.js";
 import { registerNaturalTransformationTools } from "./natural-transformations.js";
 import { registerInitTools } from "./init.js";
 import { registerGraphTools } from "./graph.js";
+import { registerArgueTools } from "./argue.js";
 
 /**
  * Register all MCP tools with the server
@@ -34,4 +35,5 @@ export function registerAllTools(server: McpServer, context: ToolContext): void 
   registerNaturalTransformationTools(server, context);
   registerInitTools(server, context);
   registerGraphTools(server, context);
+  registerArgueTools(server, context);
 }
