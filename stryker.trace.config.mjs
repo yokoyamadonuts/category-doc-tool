@@ -45,6 +45,7 @@ export default {
   reporters: ["clear-text", "progress", "html", "json"],
   htmlReporter: { fileName: "reports/mutation-trace/mutation.html" },
   jsonReporter: { fileName: "reports/mutation-trace/mutation.json" },
-  // 27 mutants survive, all equivalent (91.29% measured); break sits a little below that.
-  thresholds: { high: 95, low: 90, break: 88 },
+  // Survivors are all equivalent (see the Task 4 report); break sits a little below the measured score.
+  // The sort equivalents rely on the engine's stable sort keeping already-sorted arrays in order.
+  thresholds: { high: 95, low: 90, break: 90 },
 };

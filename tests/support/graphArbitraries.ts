@@ -66,11 +66,15 @@ export type GraphWithPair = { category: Category; source: string; target: string
 /** A pair of ids for `category`: mostly objects, sometimes the same one twice, sometimes unknown ids. */
 export function pairIn(category: Category): fc.Arbitrary<{ source: string; target: string }> {
   const ids = category.objects.map((object) => object.id);
+  // Ends of dangling morphisms: ids that some morphism reaches but that are no object.
+  const dangling = [...new Set(category.morphisms.map((m) => m.target))].filter((id) => !ids.includes(id));
   return endpoint(ids).chain((source) =>
     fc
       .oneof(
         { weight: 7, arbitrary: endpoint(ids) },
-        { weight: 1, arbitrary: fc.constant(source) }
+        { weight: 1, arbitrary: fc.constant(source) },
+        // A target that a morphism reaches but that is not an object: no path to it is reported.
+        { weight: dangling.length > 0 ? 2 : 0, arbitrary: dangling.length > 0 ? fc.constantFrom(...dangling) : fc.constant(source) }
       )
       .map((target) => ({ source, target }))
   );
@@ -252,7 +256,8 @@ export type TracePathCase = {
  * The source is mostly an object of the project, sometimes an unknown id. The target is
  * about 1/8 the source itself (more by chance), 1/2 an object of the source's own category (the one the CLI
  * picks: the first that holds the source), the rest an object of the project or an unknown
- * id. Options are the defaults, findAll false, a maxDepth without findAll, findAll true, or findAll with a maxDepth of -1 to 6 or 10.
+ * id. Options are the defaults, findAll false, a maxDepth without findAll, findAll true,
+ * or findAll with a maxDepth of -1 to 6 or 10.
  */
 export function tracePathCase(): fc.Arbitrary<TracePathCase> {
   return fc
